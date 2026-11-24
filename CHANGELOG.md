@@ -41,6 +41,9 @@ and this project adheres to Semantic Versioning.
 
 ### Changed
 
+- Settings validation now requires `target_usd_year` and `resource_group_dollar_year`
+  to be integer years. Booleans are rejected (`true` previously coerced to year 1),
+  and every entry of a year-keyed dictionary is checked.
 - Regional cost multiplier auto-generation no longer logs INFO messages when
   `cost_multiplier_region_map` / `cost_multiplier_technology_map` are omitted
   alongside `regional_cost_factor_table`. Auto-generating both mappings is the
