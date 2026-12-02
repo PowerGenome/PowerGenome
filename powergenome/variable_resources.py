@@ -452,9 +452,7 @@ def registry_files(settings: Optional[Mapping]) -> List[Path]:
     """Return the registry files named in the `variable_resources` setting."""
     value = (settings or {}).get("variable_resources")
     items = value if isinstance(value, list) else [value]
-    return [
-        Path(item).expanduser() for item in items if isinstance(item, (str, Path))
-    ]
+    return [Path(item).expanduser() for item in items if isinstance(item, (str, Path))]
 
 
 def _resource_layers(
