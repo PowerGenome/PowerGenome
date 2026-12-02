@@ -47,7 +47,10 @@ def map_technologies(
     registry: Optional[VariableResourceRegistry] = None,
 ) -> Dict[str, Any]:
     """
-    Map a new-build technology and detail to resource group keys.
+    Map a new-build technology and detail to the keys its clusters must match.
+
+    These are the entry's `resource_group` keys, or for a supply curve entry
+    its `cluster_keys` (default `{'technology': <resource key>}`).
 
     Parameters
     ----------
@@ -84,14 +87,16 @@ def map_technologies(
     """
     registry = registry or default_registry()
     entry = registry.match_new_build(tech, detail)
-    return dict(entry.resource_group) if entry else {}
+    return entry.cluster_keys if entry else {}
 
 
 def map_eia_technology(
     tech: str, registry: Optional[VariableResourceRegistry] = None
 ) -> Dict[str, Any]:
     """
-    Map an existing generator technology to resource group keys.
+    Map an existing generator technology to JSON resource group keys.
+
+    Entries that name a profile file have no resource group and return `{}`.
 
     Parameters
     ----------
@@ -124,7 +129,7 @@ def map_eia_technology(
     """
     registry = registry or default_registry()
     entry = registry.match_existing(tech)
-    return dict(entry.resource_group) if entry else {}
+    return dict(entry.resource_group) if entry and entry.resource_group else {}
 
 
 class MissingProfileCoverage(ValueError):

@@ -28,6 +28,33 @@ def _source(path: Path) -> str:
     raise ValueError(f"Unsupported profile file type: {path.suffix} ({path})")
 
 
+def choose_zone_set(
+    available: Iterable, zone_set: Optional[str], path
+) -> Optional[str]:
+    """
+    Pick the zone set to use from the zone sets a file holds.
+
+    Examples
+    --------
+    >>> choose_zone_set(['z134'], None, 'f')
+    'z134'
+    >>> choose_zone_set(['z134', 'z90'], 'z90', 'f')
+    'z90'
+    """
+    available = sorted({str(z) for z in available})
+    if zone_set is None:
+        if len(available) > 1:
+            raise ValueError(
+                f"{path} holds zone sets {available}. Set 'zone_set' to choose one."
+            )
+        return available[0] if available else None
+    if str(zone_set) not in available:
+        raise ValueError(
+            f"zone_set '{zone_set}' is not in {path}; it holds {available}"
+        )
+    return str(zone_set)
+
+
 def _as_years(weather_year) -> Optional[List[int]]:
     if weather_year is None:
         return None
@@ -108,26 +135,15 @@ def read_region_profiles(
         where = []
         params: list = []
         if "zone_set" in columns:
-            available = sorted(
-                str(r[0])
+            available = [
+                r[0]
                 for r in con.execute(
                     f"SELECT DISTINCT zone_set FROM {source}"
                 ).fetchall()
+            ]
+            selected = choose_zone_set(
+                available, zone_set, f"Existing profile file {path}"
             )
-            if zone_set is None:
-                if len(available) > 1:
-                    raise ValueError(
-                        f"Existing profile file {path} holds zone sets {available}. "
-                        "Set 'zone_set' to choose one."
-                    )
-                selected = available[0] if available else None
-            else:
-                selected = str(zone_set)
-                if selected not in available:
-                    raise ValueError(
-                        f"zone_set '{zone_set}' is not in existing profile file "
-                        f"{path}; it holds {available}"
-                    )
             if selected is not None:
                 where.append("CAST(zone_set AS VARCHAR) = ?")
                 params.append(selected)

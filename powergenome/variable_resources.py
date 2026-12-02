@@ -23,7 +23,14 @@ DEFAULT_REGISTRY_PATH = Path(__file__).parent / "data" / "variable_resources.yml
 
 SIDES = ("existing", "new_build")
 EXISTING_KEYS = {"technology", "resource_group", "profiles"}
-NEW_BUILD_KEYS = {"technology", "detail", "resource_group"}
+NEW_BUILD_KEYS = {
+    "technology",
+    "detail",
+    "resource_group",
+    "cluster_keys",
+    "supply_curve",
+    "profiles",
+}
 
 
 class VariableResourceError(ValueError):
@@ -128,12 +135,35 @@ class ExistingEntry:
 
 @dataclass(frozen=True)
 class NewBuildEntry:
-    """One ``new_build`` entry of a variable resource."""
+    """
+    One ``new_build`` entry of a variable resource.
+
+    An entry has either a `supply_curve` table and a `profiles` file, or the
+    deprecated `resource_group` keys that select a JSON resource group.
+    """
 
     resource: str
     technology: Tuple[str, ...]
     detail: Optional[Tuple[str, ...]]
-    resource_group: Dict[str, Any] = field(hash=False)
+    resource_group: Optional[Dict[str, Any]] = field(default=None, hash=False)
+    supply_curve: Optional[str] = None
+    profiles: Optional[str] = None
+    base_dir: Optional[Path] = None
+    explicit_cluster_keys: Optional[Dict[str, Any]] = field(default=None, hash=False)
+
+    @property
+    def cluster_keys(self) -> Dict[str, Any]:
+        """
+        Keys a `renewables_clusters` entry must repeat to use this entry.
+
+        These are the `resource_group` keys, the `cluster_keys` of a supply
+        curve entry, or `{technology: <resource key>}`.
+        """
+        if self.resource_group is not None:
+            return dict(self.resource_group)
+        if self.explicit_cluster_keys is not None:
+            return dict(self.explicit_cluster_keys)
+        return {"technology": self.resource}
 
     def matches(self, tech: str, detail: Optional[str]) -> bool:
         """Whether normalized `tech` and `detail` match this entry."""
@@ -181,10 +211,35 @@ def _check_keys(entry: Mapping, allowed: set, resource: str, side: str) -> None:
                 f"Variable resource '{resource}' existing 'profiles' must be a file "
                 f"name, got {entry['profiles']!r}"
             )
-    elif "resource_group" not in entry:
-        raise VariableResourceError(
-            f"Variable resource '{resource}' {side} entry is missing 'resource_group'"
-        )
+    else:
+        has_files = [k for k in ("supply_curve", "profiles") if k in entry]
+        if "resource_group" in entry:
+            extra = has_files + (["cluster_keys"] if "cluster_keys" in entry else [])
+            if extra:
+                raise VariableResourceError(
+                    f"Variable resource '{resource}' new_build entry has "
+                    f"'resource_group' and {extra}; use either 'resource_group' or "
+                    "'supply_curve' with 'profiles'"
+                )
+        elif len(has_files) != 2:
+            raise VariableResourceError(
+                f"Variable resource '{resource}' new_build entry needs "
+                "'supply_curve' and 'profiles' (or the deprecated 'resource_group')"
+            )
+        cluster_keys = entry.get("cluster_keys")
+        if cluster_keys is not None and (
+            not isinstance(cluster_keys, Mapping) or "technology" not in cluster_keys
+        ):
+            raise VariableResourceError(
+                f"Variable resource '{resource}' new_build 'cluster_keys' must be a "
+                f"mapping that includes 'technology', got {cluster_keys!r}"
+            )
+        for key in has_files:
+            if not isinstance(entry[key], (str, os.PathLike)) or not str(entry[key]):
+                raise VariableResourceError(
+                    f"Variable resource '{resource}' new_build '{key}' must be a "
+                    f"file name, got {entry[key]!r}"
+                )
 
 
 class VariableResourceRegistry:
@@ -306,8 +361,28 @@ class VariableResourceRegistry:
                             if detail is None
                             else _as_names(detail, resource, "new_build", "detail")
                         ),
-                        resource_group=_resource_group(
-                            entry["resource_group"], resource, "new_build"
+                        resource_group=(
+                            _resource_group(
+                                entry["resource_group"], resource, "new_build"
+                            )
+                            if "resource_group" in entry
+                            else None
+                        ),
+                        supply_curve=(
+                            str(entry["supply_curve"])
+                            if "supply_curve" in entry
+                            else None
+                        ),
+                        profiles=(
+                            str(entry["profiles"]) if "profiles" in entry else None
+                        ),
+                        base_dir=self.base_dirs.get(resource),
+                        explicit_cluster_keys=(
+                            _resource_group(
+                                entry["cluster_keys"], resource, "new_build"
+                            )
+                            if "cluster_keys" in entry
+                            else None
                         ),
                     )
                 )
@@ -452,9 +527,7 @@ def registry_files(settings: Optional[Mapping]) -> List[Path]:
     """Return the registry files named in the `variable_resources` setting."""
     value = (settings or {}).get("variable_resources")
     items = value if isinstance(value, list) else [value]
-    return [
-        Path(item).expanduser() for item in items if isinstance(item, (str, Path))
-    ]
+    return [Path(item).expanduser() for item in items if isinstance(item, (str, Path))]
 
 
 def _resource_layers(
@@ -513,15 +586,18 @@ def _as_list(value: Any) -> list:
     return list(value) if isinstance(value, (list, tuple)) else [value]
 
 
-def resolve_profile_path(
-    entry: ExistingEntry, settings: Optional[Mapping] = None
+def resolve_data_path(
+    name: Union[str, os.PathLike],
+    resource: str,
+    base_dir: Optional[Path] = None,
+    settings: Optional[Mapping] = None,
 ) -> Path:
     """
-    Find the profile file named by an existing entry.
+    Find a data file named by a registry entry.
 
     A relative name is looked up in the folder of the registry file the entry
-    came from, then in each `RESOURCE_GROUP_PROFILES` folder from the settings,
-    then in the `RESOURCE_GROUP_PROFILES` environment setting.
+    came from (`base_dir`), then in each `RESOURCE_GROUP_PROFILES` folder from
+    the settings, then in the `RESOURCE_GROUP_PROFILES` environment setting.
 
     Raises
     ------
@@ -530,22 +606,48 @@ def resolve_profile_path(
     """
     from powergenome.params import SETTINGS
 
-    name = Path(entry.profiles).expanduser()
-    if name.is_absolute():
-        candidates = [name]
+    path = Path(name).expanduser()
+    if path.is_absolute():
+        candidates = [path]
     else:
         roots = []
-        if entry.base_dir is not None:
-            roots.append(entry.base_dir)
+        if base_dir is not None:
+            roots.append(base_dir)
         roots.extend(_as_list((settings or {}).get("RESOURCE_GROUP_PROFILES")))
         roots.extend(_as_list(SETTINGS.get("RESOURCE_GROUP_PROFILES")))
-        candidates = [Path(root).expanduser() / name for root in roots]
+        candidates = [Path(root).expanduser() / path for root in roots]
     for candidate in candidates:
         if candidate.is_file():
             return candidate
     searched = ", ".join(str(c) for c in candidates) or "no folders"
     raise FileNotFoundError(
-        f"Profile file '{entry.profiles}' for variable resource '{entry.resource}' "
-        f"was not found (searched {searched}). Set RESOURCE_GROUP_PROFILES or give "
-        "an absolute path."
+        f"File '{name}' for variable resource '{resource}' was not found "
+        f"(searched {searched}). Set RESOURCE_GROUP_PROFILES or give an absolute "
+        "path."
     )
+
+
+def resolve_profile_path(
+    entry: ExistingEntry, settings: Optional[Mapping] = None
+) -> Path:
+    """Find the profile file named by an existing entry (see `resolve_data_path`)."""
+    return resolve_data_path(entry.profiles, entry.resource, entry.base_dir, settings)
+
+
+def missing_data_files(
+    registry: VariableResourceRegistry, settings: Optional[Mapping] = None
+) -> List[str]:
+    """Return a message for each registry data file that cannot be found."""
+    messages = []
+    for entry in registry.existing + registry.new_build:
+        for name in (
+            getattr(entry, "profiles", None),
+            getattr(entry, "supply_curve", None),
+        ):
+            if name is None:
+                continue
+            try:
+                resolve_data_path(name, entry.resource, entry.base_dir, settings)
+            except FileNotFoundError as exc:
+                messages.append(str(exc))
+    return list(dict.fromkeys(messages))

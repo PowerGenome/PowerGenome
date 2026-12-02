@@ -540,14 +540,21 @@ def _check_fuel_consistency(settings: dict) -> List[ValidationResult]:
 
 
 def _check_variable_resources(settings: dict) -> List[ValidationResult]:
-    """ERROR if the merged variable resource registry is invalid."""
-    from powergenome.variable_resources import VariableResourceError, get_registry
+    """ERROR if the merged variable resource registry is invalid or names data
+    files that cannot be found."""
+    from powergenome.variable_resources import (
+        VariableResourceError,
+        get_registry,
+        missing_data_files,
+    )
 
     try:
-        get_registry(settings)
+        registry = get_registry(settings)
     except VariableResourceError as exc:
         return [_err("variable_resources", str(exc))]
-    return []
+    return [
+        _err("variable_resources", m) for m in missing_data_files(registry, settings)
+    ]
 
 
 _PHASE1_CHECKS = [

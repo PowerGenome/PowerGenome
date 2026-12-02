@@ -21,13 +21,9 @@ from powergenome.database import get_data
 from powergenome.financials import investment_cost_calculator
 from powergenome.params import DATA_PATHS, SETTINGS, build_resource_clusters
 from powergenome.price_adjustment import inflation_price_adjustment
-from powergenome.resource_clusters import (
-    ClusterBuilder,
-    ResourceGroup,
-    Table,
-    map_technologies,
-)
+from powergenome.resource_clusters import ClusterBuilder, ResourceGroup, Table
 from powergenome.settings import apply_all_tag_to_regions
+from powergenome.supply_curves import SupplyCurveGroup, load_supply_curve
 from powergenome.util import (
     add_row_to_csv,
     calculate_file_hash,
@@ -1131,6 +1127,9 @@ def load_resource_group_data(
         A tuple of the metadata dataframe and the site map as a Series with site ID as
         the index
     """
+    if isinstance(rg, SupplyCurveGroup):
+        # Already validated and shaped; copy because the group is cached.
+        return rg.metadata.read().copy(), rg.site_map
     data = rg.metadata.read(cache=cache)
     data.columns = snake_case_col(data.columns)
     if "metro_region" in data.columns and "region" not in data.columns:
@@ -1151,6 +1150,22 @@ def load_resource_group_data(
         site_map = None
 
     return data, site_map
+
+
+_WARNED_JSON_NEW_BUILD = set()
+
+
+def _warn_json_new_build(resource: str) -> None:
+    """Warn once per resource that new-build JSON resource groups are deprecated."""
+    if resource in _WARNED_JSON_NEW_BUILD:
+        return
+    _WARNED_JSON_NEW_BUILD.add(resource)
+    logger.warning(
+        f"New-build variable resource '{resource}' uses a JSON resource group "
+        "('resource_group'). New-build JSON groups are deprecated and will be "
+        "removed in a future release; name a 'supply_curve' and 'profiles' instead. "
+        "See the Variable Resources settings reference."
+    )
 
 
 def flatten_cluster_def(
@@ -1241,9 +1256,12 @@ def add_renewables_clusters(
             f"Resource technologies are not unique: {df['technology'].to_list()}"
         )
     registry = get_registry(settings)
-    resource_map = {
-        x: map_technologies(*split_new_build_name(x)[:2], registry=registry)
+    entry_map = {
+        x: registry.match_new_build(*split_new_build_name(x)[:2])
         for x in df["technology"]
+    }
+    resource_map = {
+        x: (entry.cluster_keys if entry else {}) for x, entry in entry_map.items()
     }
     mask = df["technology"].isin(
         [tech for tech, match in resource_map.items() if match]
@@ -1277,6 +1295,7 @@ def add_renewables_clusters(
                 f"Renewables clusters match multiple resource technologies: {scenario}"
             )
         technology = technologies[0]
+        entry = entry_map[technology]
         _scenario = scenario.copy()
         # ClusterBuilder.get_clusters() does not take region as an argument
         _scenario.pop("region")
@@ -1325,10 +1344,17 @@ def add_renewables_clusters(
         group_kwargs = dict(
             [(k, v) for k, v in _scenario.items() if k not in drop_keys]
         )
-        resource_groups = cluster_builder.find_groups(
-            existing=False,
-            **group_kwargs,
-        )
+        uses_supply_curve = entry.supply_curve is not None
+        if uses_supply_curve:
+            resource_groups = [load_supply_curve(entry, settings)]
+            group_source = ClusterBuilder(resource_groups)
+        else:
+            _warn_json_new_build(entry.resource)
+            resource_groups = cluster_builder.find_groups(
+                existing=False,
+                **group_kwargs,
+            )
+            group_source = cluster_builder
         if resource_groups:
             profiles_path = resource_groups[0].group.get("profiles")
             metadata_path = resource_groups[0].group.get("metadata")
@@ -1342,16 +1368,26 @@ def add_renewables_clusters(
 
             data_file_hash = f"{metadata_hash}_{profiles_hash}"
         else:
+            profiles_path = metadata_path = None
+            profiles_hash = metadata_hash = None
             data_file_hash = "no_data"
 
+        # A zone set changes which supply curve rows a region name selects. Leave
+        # it out of the key when unset so existing caches stay valid.
+        zone_set_suffix = (
+            f"_zone_set{settings['zone_set']}" if settings.get("zone_set") else ""
+        )
         unique_hash = hash_string_sha256(
-            f"{region}_{technology}_{detail_suffix}_UTC{settings.get('utc_offset', 0)}_weather_year{settings.get('weather_year','all')}_file_{data_file_hash}"
+            f"{region}_{technology}_{detail_suffix}_UTC{settings.get('utc_offset', 0)}_weather_year{settings.get('weather_year','all')}_file_{data_file_hash}{zone_set_suffix}"
         )
         cache_cluster_fn = unique_hash + "_cluster_data.parquet"
         cache_site_assn_fn = unique_hash + "_site_assn.parquet"
 
         rg_paths = settings.get("RESOURCE_GROUPS") or SETTINGS.get("RESOURCE_GROUPS")
-        if isinstance(rg_paths, list):
+        if uses_supply_curve:
+            # The hash covers the supply curve and profile files themselves.
+            sub_folder = "supply_curves"
+        elif isinstance(rg_paths, list):
             sub_folder = "__".join(
                 str(p).replace("/", "_").replace("\\", "_") for p in rg_paths
             )
@@ -1455,7 +1491,7 @@ def add_renewables_clusters(
                 data = None
             else:
                 clusters = (
-                    cluster_builder.get_clusters(
+                    group_source.get_clusters(
                         **_scenario,
                         ipm_regions=regions,
                         existing=False,
