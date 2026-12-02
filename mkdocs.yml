@@ -118,6 +118,7 @@ nav:
       - Regions and Geography: reference/settings/regions.md
       - Existing Generators: reference/settings/existing-generators.md
       - New Build Resources: reference/settings/new-build.md
+      - Variable Resources: reference/settings/variable-resources.md
       - Fuels: reference/settings/fuels.md
       - Demand and Load: reference/settings/demand.md
       - Transmission: reference/settings/transmission.md

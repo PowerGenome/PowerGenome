@@ -9,6 +9,21 @@ and this project adheres to Semantic Versioning.
 
 ### Changed
 
+- Variable resource technology names now come from a registry instead of the
+  hard-coded `EIA_TECHNOLOGY_MAP` and `NREL_ATB_TECHNOLOGY_MAP` in
+  `resource_clusters.py`. The packaged defaults
+  (`powergenome/data/variable_resources.yml`) reproduce the old maps, so
+  results do not change. The new `variable_resources` setting adds or replaces
+  resources by key, so a variable resource such as existing geothermal no
+  longer needs a code release. The merged registry raises an error for an
+  existing technology claimed twice or two new-build entries that tie, and
+  `powergenome validate` reports these errors. See the
+  Variable Resources settings reference.
+- New-build names are split into technology, detail and cost case by one
+  helper, `split_new_build_name`, for both the cost-multiplier map and
+  renewable cluster matching. A name without a detail no longer raises an
+  `IndexError` during cluster matching.
+
 - Multi-period Macro cases now enforce the planned retirement requirements that
   GenX enforces, so their objectives increase. For the TX-3-zone example the
   objective rises about 20% (2.021e10 to 2.432e10) because the previous output
