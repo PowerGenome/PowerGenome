@@ -111,18 +111,68 @@ under the same limit.
 | --- | --- |
 | `technology` | One name or a list of names, matched against the technology part of a new-build name. |
 | `detail` | Optional. One name or a list, matched against the detail part. With no `detail`, the entry matches every detail. |
-| `resource_group` | Keys that select a resource group in `RESOURCE_GROUPS`. PowerGenome adds `existing: false`. |
+| `supply_curve` | A supply curve table with one row per candidate site. See [Supply curves](#supply-curves). |
+| `profiles` | A tidy profile file for the supply curve's sites. |
+| `cluster_keys` | Optional, with `supply_curve`. Keys a `renewables_clusters` entry repeats to use this entry. Must include `technology`. Default: `{technology: <resource key>}`. |
+| `resource_group` | **Deprecated.** Keys that select a JSON resource group in `RESOURCE_GROUPS`, also used as the cluster keys. PowerGenome adds `existing: false`. |
+
+Each entry has either `supply_curve` and `profiles`, or `resource_group`.
+File names resolve as described for [existing profile files](#existing-profile-files).
 
 New-build names have the form `<technology>_<detail>_<cost_case>`, as built
 from [`new_resources`](new-build.md#new_resources). The detail still picks the
 cost row; it does not choose sites or profiles beyond selecting the entry.
 
 A [`renewables_clusters`](new-build.md#renewables_clusters) entry applies to a
-new-build technology when it repeats every key of the matched entry's
-`resource_group`. For example, `OffShoreWind_OTRG3_Moderate` matches the
-default entry with `resource_group: {technology: offshorewind, turbine_type:
-fixed}`, so its clusters need `technology: offshorewind` and
-`turbine_type: fixed`.
+new-build technology when it repeats every cluster key of the matched entry.
+For example, `OffShoreWind_OTRG3_Moderate` matches the default entry with
+`resource_group: {technology: offshorewind, turbine_type: fixed}`, so its
+clusters need `technology: offshorewind` and `turbine_type: fixed`.
+
+```yaml
+variable_resources:
+  offshorewind:
+    new_build:
+      - technology: OffShoreWind
+        detail: [OTRG1, OTRG2, OTRG3, OTRG4, OTRG5, OTRG6, OTRG7]
+        supply_curve: offshorewind_fixed_supply_curve.parquet
+        profiles: offshorewind_fixed_profiles.parquet
+        cluster_keys: {technology: offshorewind, turbine_type: fixed}
+      - technology: OffShoreWind
+        detail: [OTRG8, OTRG9, OTRG10, OTRG11, OTRG12, OTRG13, OTRG14, OTRG15]
+        supply_curve: offshorewind_floating_supply_curve.parquet
+        profiles: offshorewind_floating_profiles.parquet
+        cluster_keys: {technology: offshorewind, turbine_type: floating}
+```
+
+!!! warning "JSON resource groups for new-build resources are deprecated"
+    New-build entries that use `resource_group` still work and log a
+    deprecation warning. The packaged defaults use them until data releases
+    ship supply curves.
+
+### Supply curves
+
+A supply curve is a Parquet or CSV table with one row per candidate site.
+Column names are converted to snake case when read.
+
+| Column | Required | Description |
+| --- | --- | --- |
+| `site_id` | Yes | Unique site identifier (unique within a zone set). |
+| `region` | Yes | Base region the site delivers power to. |
+| `capacity_mw` | Yes | Developable capacity. Sites with no capacity are dropped. |
+| `profile_id` | No | The site's `site_id` in the profile file, when sites share profiles or use other ids. |
+| `zone_set` | No | Zone set the row belongs to, selected with [`zone_set`](regions.md#zone_set). |
+| `lcoe`, `interconnect_annuity`, `interconnect_capex_mw` | No | Costs. Clusters average them weighted by capacity. |
+| `spur_miles`, `tx_miles`, `offshore_spur_miles`, ... | No | Distances, averaged the same way. |
+| Any other column | No | Features for `renewables_clusters` filters, bins and groups. |
+
+The profile file is tidy, with columns `site_id`, `time_index` and `value`,
+and optionally `weather_year`. Its `site_id` matches the supply curve's
+`profile_id`, or its `site_id` when there is no `profile_id`.
+
+Cluster caches for supply curves are written under
+`<input_folder>/cluster_assignments/supply_curves/`. Their key covers both
+files' contents and the `zone_set` setting.
 
 ### Matching rules
 
@@ -140,7 +190,9 @@ PowerGenome checks the merged registry before using it and raises an error if:
 - two new-build entries tie for a match, either both with no `detail` or with
   a shared detail;
 - a name is repeated within one `technology` or `detail` list;
-- an entry has an unknown key or lacks `technology` or `resource_group`.
+- an entry has an unknown key, lacks `technology`, or does not name exactly one
+  data source;
+- a named data file cannot be found (reported by `powergenome validate`).
 
 ## Default resources
 

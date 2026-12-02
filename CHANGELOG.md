@@ -17,9 +17,20 @@ and this project adheres to Semantic Versioning.
   in each base region from the generators table. Base regions with capacity
   but no profile use availability 1.0 and count against
   `existing_resource_profile_fallback_max_demand_fraction`.
-- A `zone_set` setting selects rows of profile files that hold several zone
-  sets, so ReEDS z134 and z90 profiles can share one file even where region
-  names repeat. Files without a `zone_set` column are used as they are.
+- New-build variable resources can read a supply curve (`new_build.supply_curve`,
+  one row per site with `site_id`, `region`, `capacity_mw` and optional costs,
+  distances, `profile_id` and `zone_set`) and a tidy site profile file
+  (`new_build.profiles`) instead of a JSON resource group. Supply curves use
+  the same filtering, binning, clustering and cluster caching as JSON groups,
+  and give the same clusters for the same sites. `cluster_keys` sets the keys
+  a `renewables_clusters` entry repeats to use the supply curve (default
+  `{technology: <resource key>}`). `powergenome validate` reports registry data
+  files that cannot be found.
+- A `zone_set` setting selects rows of profile files and supply curves that
+  hold several zone sets, so ReEDS z134 and z90 data can share one file even
+  where region names repeat. Files without a `zone_set` column are used as
+  they are. New-build cluster caches include `zone_set` in their key when it
+  is set.
 - `variable_resources` can name registry YAML files, or a list of files and
   mappings merged in order, so a data release can ship the names of its
   profile files. Relative profile names resolve from the registry file's
@@ -52,6 +63,11 @@ and this project adheres to Semantic Versioning.
 
 ### Deprecated
 
+- New-build variable resources defined by JSON resource groups
+  (`resource_group` on a `new_build` registry entry, which the packaged
+  defaults still use) log a deprecation warning. `RESOURCE_GROUPS` folder
+  discovery stays until data releases ship supply curves and existing profile
+  files.
 - Existing variable resources defined by JSON resource groups (`resource_group`
   on an `existing` registry entry, which the packaged defaults still use) log
   a deprecation warning and will be removed in a future release. Profiles from

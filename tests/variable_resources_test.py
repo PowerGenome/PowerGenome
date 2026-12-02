@@ -303,7 +303,19 @@ class TestLoadErrors:
                 "exactly one of",
             ),
             ({"existing": {"technology": "x", "profiles": 3}}, "must be a file"),
-            ({"new_build": {"technology": "x"}}, "missing 'resource_group'"),
+            ({"new_build": {"technology": "x"}}, "needs 'supply_curve' and 'profiles'"),
+            (
+                {"new_build": {"technology": "x", "supply_curve": "s.parquet"}},
+                "needs 'supply_curve' and 'profiles'",
+            ),
+            (
+                {"new_build": dict(entry("x"), supply_curve="s", profiles="p")},
+                "use either 'resource_group'",
+            ),
+            (
+                {"new_build": dict(entry("x"), cluster_keys={"a": 1})},
+                "use either 'resource_group'",
+            ),
             ({"existing": {"resource_group": {"t": 1}}}, "missing 'technology'"),
             ({"existing": dict(entry("x"), detail="d")}, "unknown keys"),
             ({"existing": entry([])}, "is empty"),
