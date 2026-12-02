@@ -174,6 +174,12 @@ def fingerprint_paths(settings: Dict[str, Any]) -> str:
         for value in values:
             parts.append(f"{key}:{value}:{_path_marker(value)}")
 
+    # Registry files are read during validation, so their content counts.
+    from powergenome.variable_resources import registry_files
+
+    for path in registry_files(settings):
+        parts.append(f"variable_resources:{path}:{fingerprint_file(path)}")
+
     input_folder = settings.get("input_folder")
     if input_folder:
         parts.append(f"input_folder:{input_folder}:{_path_marker(input_folder)}")

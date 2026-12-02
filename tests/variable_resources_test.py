@@ -191,7 +191,9 @@ class TestSettingsMerge:
 
     def test_settings_must_be_mapping(self):
         with pytest.raises(VariableResourceError, match="must be a mapping"):
-            get_registry({"variable_resources": ["utilitypv"]})
+            get_registry({"variable_resources": [5]})
+        with pytest.raises(VariableResourceError, match="does not exist"):
+            get_registry({"variable_resources": "no_such_registry.yml"})
 
     def test_merge_does_not_mutate_inputs(self):
         defaults = {"a": {"x": 1}}
@@ -295,7 +297,13 @@ class TestLoadErrors:
             ({}, "needs an 'existing' or 'new_build' side"),
             ("utilitypv", "must be a mapping"),
             ({"existing": entry("x"), "profiles": "f"}, "unknown keys"),
-            ({"existing": {"technology": "x"}}, "missing 'resource_group'"),
+            ({"existing": {"technology": "x"}}, "exactly one of"),
+            (
+                {"existing": dict(entry("x"), profiles="p.parquet")},
+                "exactly one of",
+            ),
+            ({"existing": {"technology": "x", "profiles": 3}}, "must be a file"),
+            ({"new_build": {"technology": "x"}}, "missing 'resource_group'"),
             ({"existing": {"resource_group": {"t": 1}}}, "missing 'technology'"),
             ({"existing": dict(entry("x"), detail="d")}, "unknown keys"),
             ({"existing": entry([])}, "is empty"),

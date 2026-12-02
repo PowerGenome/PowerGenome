@@ -46,15 +46,64 @@ variable_resources:
   hydro_reeds: null   # Do not give ReEDS hydro classes a profile
 ```
 
+### Registry files
+
+`variable_resources` can also name a registry YAML file, or list files and
+mappings that are merged in order. A data release can then ship its own
+registry file naming its profile files:
+
+```yaml
+variable_resources:
+  - ~/PowerGenome-data/variable_resources.yml
+  - geothermal: null    # Later items override earlier ones
+```
+
+A registry file holds resource definitions, either at the top level or under
+a `variable_resources` key. Relative file paths resolve from the working
+directory, like `RESOURCE_GROUPS`.
+
 ### `existing` entries
 
 | Key | Description |
 | --- | --- |
 | `technology` | One name or a list of names from the generators table's `technology` column. |
-| `resource_group` | Keys that select one resource group in `RESOURCE_GROUPS`. PowerGenome adds `existing: true`. |
+| `profiles` | A tidy profile file with one profile per region. See [Existing profile files](#existing-profile-files). |
+| `resource_group` | **Deprecated.** Keys that select one JSON resource group in `RESOURCE_GROUPS`. PowerGenome adds `existing: true`. |
 
-An existing generator cluster whose technology no entry claims keeps the
-dispatchable default (no profile).
+Each entry has either `profiles` or `resource_group`. An existing generator
+cluster whose technology no entry claims keeps the dispatchable default (no
+profile).
+
+!!! warning "JSON resource groups for existing resources are deprecated"
+    Existing entries that use `resource_group` still work for one release and
+    log a deprecation warning. Replace them with a `profiles` file.
+
+### Existing profile files
+
+A profile file is a tidy Parquet or CSV table:
+
+| Column | Required | Description |
+| --- | --- | --- |
+| `region` | Yes | Base region name. |
+| `time_index` | Yes | Hour within the weather year, contiguous. |
+| `value` | Yes | Capacity factor (0–1). |
+| `weather_year` | No | Weather year. Selected with the `weather_year` setting; with no setting, all years are joined in order. |
+| `zone_set` | No | Region definition the row belongs to, such as `z134`. Selected with [`zone_set`](regions.md#zone_set). |
+
+A relative `profiles` name is looked up in the folder of the registry file
+that defined the resource, then in each `RESOURCE_GROUP_PROFILES` folder.
+An absolute path is used as it is.
+
+For each existing generator cluster, PowerGenome averages the profiles of the
+model region's base regions, weighted by the capacity of the cluster's
+operating units in each base region (all its units if none operate). Capacity
+comes from the generators table; the profile file needs no capacity.
+
+If a base region where the cluster has capacity has no complete profile, that
+share of the cluster's capacity uses availability 1.0 and counts against
+[`existing_resource_profile_fallback_max_demand_fraction`](existing-generators.md#existing_resource_profile_fallback_max_demand_fraction).
+When no base region has a profile, the whole cluster uses availability 1.0
+under the same limit.
 
 ### `new_build` entries
 

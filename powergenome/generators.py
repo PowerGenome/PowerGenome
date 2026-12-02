@@ -25,6 +25,11 @@ from sklearn import cluster, preprocessing
 from powergenome.co2_pipeline_cost import merge_co2_pipeline_costs
 from powergenome.database import get_data
 from powergenome.distributed_gen import get_distributed_gen_capacity
+from powergenome.existing_profiles import (
+    fleet_weights,
+    read_region_profiles,
+    weighted_profile,
+)
 from powergenome.external_data import (
     add_resource_max_cap_spur,
     demand_response_resource_capacity,
@@ -54,7 +59,7 @@ from powergenome.new_build import (
 )
 from powergenome.params import DATA_PATHS, build_resource_clusters
 from powergenome.price_adjustment import inflation_price_adjustment
-from powergenome.resource_clusters import MissingProfileCoverage, map_eia_technology
+from powergenome.resource_clusters import MissingProfileCoverage
 from powergenome.util import (
     find_region_col,
     map_agg_region_names,
@@ -65,7 +70,7 @@ from powergenome.util import (
     snake_case_str,
     sort_nested_dict,
 )
-from powergenome.variable_resources import get_registry
+from powergenome.variable_resources import get_registry, resolve_profile_path
 
 logger = logging.getLogger(__name__)
 
@@ -2423,43 +2428,115 @@ class GeneratorClusters:
             return profile, None
 
         registry = get_registry(self.settings)
-        for i, row in enumerate(self.results.itertuples()):
-            params = map_eia_technology(row.technology, registry=registry)
-            if not params:
-                continue
-            params.update({"existing": True})
-            regions = aggregations.get(row.region, [row.region])
+        zone_set = self.settings.get("zone_set")
+        region_profile_cache: Dict[Tuple[Any, ...], Tuple[pd.DataFrame, dict]] = {}
+        warned_deprecated = set()
+        all_gens = getattr(self, "all_gens", None)
+        units_by_resource = (
+            dict(tuple(all_gens.groupby("Resource", sort=False)))
+            if isinstance(all_gens, pd.DataFrame) and "Resource" in all_gens
+            else {}
+        )
+
+        def _group_profile(entry, row, regions):
+            """Return (profile, reason, skip) from a deprecated JSON resource group."""
+            if entry.resource not in warned_deprecated:
+                warned_deprecated.add(entry.resource)
+                logger.warning(
+                    f"Existing variable resource '{entry.resource}' uses a JSON "
+                    "resource group ('resource_group'). Existing-resource JSON groups "
+                    "are deprecated and will be removed in a future release; name a "
+                    "tidy profile file with 'profiles' instead. See the Variable "
+                    "Resources settings reference."
+                )
+            params = dict(entry.resource_group, existing=True)
             groups = self.cluster_builder.find_groups(**params)
-            reason = None
             if not groups:
-                reason = "No matching existing resource group"
-            elif len(groups) > 1:
+                return None, "No matching existing resource group", False
+            if len(groups) > 1:
                 raise ValueError(
                     "Multiple existing resource groups match EIA technology "
                     + row.technology
                 )
+            group = groups[0]
+            if group.profiles is None:
+                # Explicitly profile-free groups retain their dispatchable default.
+                return None, None, True
+            metadata = group.metadata.read()
+            region_col = find_region_col(metadata.columns)
+            if not metadata[region_col].isin(regions).any():
+                return (
+                    None,
+                    "Resource group has no resources in selected base regions",
+                    False,
+                )
+            cache_key = (tuple(sorted(params.items())), frozenset(regions))
+            if cache_key not in profile_cache:
+                profile_cache[cache_key] = _cluster_profile(group, regions)
+            profile, reason = profile_cache[cache_key]
+            return profile, reason, False
+
+        def _file_profile(entry, row, regions):
+            """Return (profile, reason, missing_share) from a region profile file.
+
+            Base region profiles are weighted by the capacity of the cluster's units
+            in each base region. Weight on base regions without a profile counts as
+            availability 1.0 and is reported as missing.
+            """
+            path = resolve_profile_path(entry, self.settings)
+            cache_key = (str(path), tuple(regions))
+            if cache_key not in region_profile_cache:
+                region_profile_cache[cache_key] = read_region_profiles(
+                    path, regions, zone_set=zone_set, weather_year=weather_year
+                )
+            profiles, missing = region_profile_cache[cache_key]
+            weights = fleet_weights(units_by_resource.get(row.Resource), regions)
+            if weights is None:
+                # No unit capacity to weight by: average the base regions with
+                # profiles equally.
+                weights = pd.Series(1.0, index=list(profiles.columns))
+            weights = weights[weights > 0]
+            unmatched = [r for r in weights.index if r not in profiles.columns]
+            detail = "; ".join(
+                f"{r}: {missing.get(r, 'No profile rows')}" for r in unmatched
+            )
+            if weights.empty or len(unmatched) == len(weights):
+                return (
+                    None,
+                    f"No profile in {path.name} for base regions "
+                    f"{unmatched or list(regions)}"
+                    + (f" ({detail})" if detail else ""),
+                    1.0,
+                )
+            profile, missing_share = weighted_profile(profiles, weights.to_dict())
+            profile = np.roll(profile, utc_offset)
+            reason = None
+            if unmatched:
+                reason = (
+                    f"No profile in {path.name} for base regions {unmatched} "
+                    f"({detail}); {missing_share:.1%} of the cluster's capacity uses "
+                    "availability 1.0"
+                )
+            return profile, reason, missing_share
+
+        for i, row in enumerate(self.results.itertuples()):
+            entry = registry.match_existing(row.technology)
+            if entry is None:
+                continue
+            regions = list(aggregations.get(row.region, [row.region]))
+            missing_share = 1.0
+            if entry.profiles is not None:
+                profile, reason, missing_share = _file_profile(entry, row, regions)
             else:
-                group = groups[0]
-                if group.profiles is None:
-                    # Explicitly profile-free groups retain their dispatchable default.
+                profile, reason, skip = _group_profile(entry, row, regions)
+                if skip:
                     continue
-                metadata = group.metadata.read()
-                region_col = find_region_col(metadata.columns)
-                if not metadata[region_col].isin(regions).any():
-                    reason = "Resource group has no resources in selected base regions"
-                else:
-                    cache_key = (tuple(sorted(params.items())), frozenset(regions))
-                    if cache_key not in profile_cache:
-                        profile_cache[cache_key] = _cluster_profile(group, regions)
-                    profile, reason = profile_cache[cache_key]
-                    if profile is not None:
-                        if not np.isfinite(np.asarray(profile, dtype=float)).all():
-                            raise ValueError(
-                                f"Nonfinite cluster profile for {row.Resource}"
-                            )
-                        # Copy per row: cached profiles are shared, and downstream
-                        # steps may resize or rewrite an individual profile.
-                        self.results.at[i, "profile"] = profile.copy()
+            if profile is not None:
+                if not np.isfinite(np.asarray(profile, dtype=float)).all():
+                    raise ValueError(f"Nonfinite cluster profile for {row.Resource}")
+                # Copy per row: cached profiles are shared, and downstream
+                # steps may resize or rewrite an individual profile.
+                self.results.at[i, "profile"] = np.array(profile, copy=True)
             if reason is not None:
                 capacity = row.capacity_mw
                 if pd.isna(capacity) and hasattr(self, "all_gens"):
@@ -2467,15 +2544,21 @@ class GeneratorClusters:
                     # Unclustered retired units retain NaN rather than a summed zero.
                     if not units.empty and not units["operating"].any():
                         capacity = 0.0
+                partial = profile is not None
                 affected.append(
                     {
                         "row_index": i,
                         "Resource": row.Resource,
                         "technology": row.technology,
                         "region": row.region,
-                        "capacity_mw": capacity,
+                        # A partial profile already blends availability 1.0 into
+                        # its missing base regions; only that capacity is affected.
+                        "capacity_mw": (
+                            capacity * missing_share if partial else capacity
+                        ),
                         "base_regions": regions,
                         "reason": reason,
+                        "partial": partial,
                     }
                 )
         if not affected:
@@ -2516,7 +2599,7 @@ class GeneratorClusters:
                 default=default_hours,
             )
         )
-        for i in affected["row_index"]:
+        for i in affected.loc[~affected["partial"], "row_index"]:
             self.results.at[i, "profile"] = np.ones(hours)
 
     def create_new_generators(self):
