@@ -5,23 +5,24 @@ A variable resource has an optional ``existing`` side, matched against the
 side, matched against the technology and detail parts of a new-build settings
 name (``<technology>_<detail>_<cost_case>``). The packaged defaults live in
 ``powergenome/data/variable_resources.yml``; the ``variable_resources`` setting
-adds resources or replaces them by key.
+adds resources or replaces them by key, inline or from registry files.
 """
 
 import copy
 import functools
 import itertools
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
 import yaml
 
 DEFAULT_REGISTRY_PATH = Path(__file__).parent / "data" / "variable_resources.yml"
 
 SIDES = ("existing", "new_build")
-EXISTING_KEYS = {"technology", "resource_group"}
+EXISTING_KEYS = {"technology", "resource_group", "profiles"}
 NEW_BUILD_KEYS = {"technology", "detail", "resource_group"}
 
 
@@ -110,11 +111,19 @@ def _resource_group(value: Any, resource: str, side: str) -> Dict[str, Any]:
 
 @dataclass(frozen=True)
 class ExistingEntry:
-    """One ``existing`` entry of a variable resource."""
+    """
+    One ``existing`` entry of a variable resource.
+
+    An entry has either `profiles`, a tidy profile file with one profile per
+    region, or the deprecated `resource_group` keys that select a JSON
+    resource group.
+    """
 
     resource: str
     technology: Tuple[str, ...]
-    resource_group: Dict[str, Any] = field(hash=False)
+    resource_group: Optional[Dict[str, Any]] = field(default=None, hash=False)
+    profiles: Optional[str] = None
+    base_dir: Optional[Path] = None
 
 
 @dataclass(frozen=True)
@@ -157,7 +166,22 @@ def _check_keys(entry: Mapping, allowed: set, resource: str, side: str) -> None:
         raise VariableResourceError(
             f"Variable resource '{resource}' {side} entry is missing 'technology'"
         )
-    if "resource_group" not in entry:
+    if side == "existing":
+        sources = [k for k in ("profiles", "resource_group") if k in entry]
+        if len(sources) != 1:
+            raise VariableResourceError(
+                f"Variable resource '{resource}' existing entry needs exactly one of "
+                f"'profiles' or 'resource_group', got {sources or 'neither'}"
+            )
+        if "profiles" in entry and (
+            not isinstance(entry["profiles"], (str, os.PathLike))
+            or not str(entry["profiles"])
+        ):
+            raise VariableResourceError(
+                f"Variable resource '{resource}' existing 'profiles' must be a file "
+                f"name, got {entry['profiles']!r}"
+            )
+    elif "resource_group" not in entry:
         raise VariableResourceError(
             f"Variable resource '{resource}' {side} entry is missing 'resource_group'"
         )
@@ -172,6 +196,9 @@ class VariableResourceRegistry:
     resources
         Mapping of resource key to a definition with optional `existing` and
         `new_build` sides. Each side is one entry or a list of entries.
+    base_dirs
+        Folder of the registry file each resource came from, by resource key.
+        Relative `profiles` names are looked up there first.
 
     Raises
     ------
@@ -206,7 +233,12 @@ class VariableResourceRegistry:
     True
     """
 
-    def __init__(self, resources: Mapping[str, Any]) -> None:
+    def __init__(
+        self,
+        resources: Mapping[str, Any],
+        base_dirs: Optional[Mapping[str, Optional[Path]]] = None,
+    ) -> None:
+        self.base_dirs = dict(base_dirs or {})
         if not isinstance(resources, Mapping):
             raise VariableResourceError(
                 f"Variable resources must be a mapping of resource keys, got "
@@ -246,9 +278,17 @@ class VariableResourceRegistry:
                         technology=_as_names(
                             entry["technology"], resource, "existing", "technology"
                         ),
-                        resource_group=_resource_group(
-                            entry["resource_group"], resource, "existing"
+                        resource_group=(
+                            _resource_group(
+                                entry["resource_group"], resource, "existing"
+                            )
+                            if "resource_group" in entry
+                            else None
                         ),
+                        profiles=(
+                            str(entry["profiles"]) if "profiles" in entry else None
+                        ),
+                        base_dir=self.base_dirs.get(resource),
                     )
                 )
         if definition.get("new_build"):
@@ -342,9 +382,21 @@ class VariableResourceRegistry:
 
 
 @functools.lru_cache(maxsize=None)
-def _read_registry_file(path: str) -> Dict[str, Any]:
-    with open(path, "r") as f:
-        data = yaml.safe_load(f) or {}
+def _read_registry_file(path: str, mtime: float = None) -> Dict[str, Any]:
+    try:
+        with open(path, "r") as f:
+            data = yaml.safe_load(f) or {}
+    except FileNotFoundError as exc:
+        raise VariableResourceError(
+            f"Variable resource file {path} does not exist"
+        ) from exc
+    if (
+        isinstance(data, Mapping)
+        and set(data) == {"variable_resources"}
+        and isinstance(data["variable_resources"], Mapping)
+    ):
+        # Accept a file written as a settings fragment.
+        data = data["variable_resources"]
     if not isinstance(data, Mapping):
         raise VariableResourceError(
             f"Variable resource file {path} must hold a mapping of resource keys"
@@ -352,9 +404,16 @@ def _read_registry_file(path: str) -> Dict[str, Any]:
     return data
 
 
+def read_registry_file(path: Union[str, os.PathLike]) -> Dict[str, Any]:
+    """Return a copy of the resources in a registry YAML file."""
+    path = Path(path).expanduser()
+    mtime = path.stat().st_mtime if path.exists() else None
+    return copy.deepcopy(_read_registry_file(str(path), mtime))
+
+
 def default_resources() -> Dict[str, Any]:
     """Return a copy of the packaged default variable resources."""
-    return copy.deepcopy(_read_registry_file(str(DEFAULT_REGISTRY_PATH)))
+    return read_registry_file(DEFAULT_REGISTRY_PATH)
 
 
 def merge_resources(
@@ -389,6 +448,39 @@ def merge_resources(
     return merged
 
 
+def registry_files(settings: Optional[Mapping]) -> List[Path]:
+    """Return the registry files named in the `variable_resources` setting."""
+    value = (settings or {}).get("variable_resources")
+    items = value if isinstance(value, list) else [value]
+    return [
+        Path(item).expanduser() for item in items if isinstance(item, (str, Path))
+    ]
+
+
+def _resource_layers(
+    settings: Optional[Mapping],
+) -> List[Tuple[Mapping[str, Any], Optional[Path]]]:
+    """Return (resources, folder) layers from `variable_resources`, in order."""
+    value = (settings or {}).get("variable_resources")
+    if value is None:
+        return []
+    items = value if isinstance(value, list) else [value]
+    layers = []
+    for item in items:
+        if isinstance(item, (str, os.PathLike)):
+            path = Path(item).expanduser()
+            layers.append((read_registry_file(path), path.parent))
+        elif isinstance(item, Mapping) or item is None:
+            layers.append((item or {}, None))
+        else:
+            raise VariableResourceError(
+                "The 'variable_resources' setting must be a mapping of resource "
+                "keys, a registry file path, or a list of these, got "
+                f"{type(item).__name__}"
+            )
+    return layers
+
+
 def get_registry(settings: Optional[Mapping] = None) -> VariableResourceRegistry:
     """
     Build the registry from the packaged defaults and `variable_resources`.
@@ -396,14 +488,64 @@ def get_registry(settings: Optional[Mapping] = None) -> VariableResourceRegistry
     Parameters
     ----------
     settings
-        Settings with an optional `variable_resources` mapping. If `None`, only
-        the defaults are used.
+        Settings with an optional `variable_resources` value: a mapping of
+        resources, the path of a registry YAML file, or a list of these merged
+        in order. If `None`, only the defaults are used.
     """
-    overrides = (settings or {}).get("variable_resources")
-    return VariableResourceRegistry(merge_resources(default_resources(), overrides))
+    resources = default_resources()
+    base_dirs: Dict[str, Optional[Path]] = {}
+    for layer, folder in _resource_layers(settings):
+        resources = merge_resources(resources, layer)
+        for key, value in layer.items():
+            base_dirs[key] = folder if value is not None else None
+    return VariableResourceRegistry(resources, base_dirs)
 
 
 @functools.lru_cache(maxsize=1)
 def default_registry() -> VariableResourceRegistry:
     """Return the registry built from the packaged defaults only."""
     return get_registry(None)
+
+
+def _as_list(value: Any) -> list:
+    if value is None:
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def resolve_profile_path(
+    entry: ExistingEntry, settings: Optional[Mapping] = None
+) -> Path:
+    """
+    Find the profile file named by an existing entry.
+
+    A relative name is looked up in the folder of the registry file the entry
+    came from, then in each `RESOURCE_GROUP_PROFILES` folder from the settings,
+    then in the `RESOURCE_GROUP_PROFILES` environment setting.
+
+    Raises
+    ------
+    FileNotFoundError
+        The file is not in any of these places.
+    """
+    from powergenome.params import SETTINGS
+
+    name = Path(entry.profiles).expanduser()
+    if name.is_absolute():
+        candidates = [name]
+    else:
+        roots = []
+        if entry.base_dir is not None:
+            roots.append(entry.base_dir)
+        roots.extend(_as_list((settings or {}).get("RESOURCE_GROUP_PROFILES")))
+        roots.extend(_as_list(SETTINGS.get("RESOURCE_GROUP_PROFILES")))
+        candidates = [Path(root).expanduser() / name for root in roots]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    searched = ", ".join(str(c) for c in candidates) or "no folders"
+    raise FileNotFoundError(
+        f"Profile file '{entry.profiles}' for variable resource '{entry.resource}' "
+        f"was not found (searched {searched}). Set RESOURCE_GROUP_PROFILES or give "
+        "an absolute path."
+    )

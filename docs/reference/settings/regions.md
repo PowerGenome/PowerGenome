@@ -58,6 +58,29 @@ region_aggregations:
 - Base region names must match those in your generation/demand data tables
 - If `model_regions` contains a name NOT in `region_aggregations`, it's treated as a pass-through (1:1 mapping to a base region)
 
+### `zone_set`
+
+**Type**: String
+**Required**: When an existing profile file holds more than one zone set
+**Default**: None
+**Example**: `z134`
+
+Names the region definition (zone set) that `model_regions` and
+`region_aggregations` use, such as a ReEDS zone set. Existing variable resource
+profile files with a `zone_set` column keep only rows for this zone set, so one
+file can hold several zone sets that reuse region names.
+
+```yaml
+zone_set: z134
+```
+
+- A file with one zone set needs no setting.
+- A file with several zone sets raises an error unless `zone_set` is set.
+- A `zone_set` that is not in the file raises an error.
+- Files without a `zone_set` column are used as they are.
+
+See [Existing profile files](variable-resources.md#existing-profile-files).
+
 ## Regional Capacity Reserves
 
 ### `regional_capacity_reserves`

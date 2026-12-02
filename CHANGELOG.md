@@ -7,6 +7,24 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Existing variable resources can read their profiles from a tidy file named
+  by the registry's `existing.profiles`, with columns `region`, `time_index`,
+  `value` and optional `weather_year` and `zone_set`. No JSON descriptor or
+  site metadata is needed. Each cluster's profile is the average of its base
+  regions' profiles, weighted by the capacity of the cluster's operating units
+  in each base region from the generators table. Base regions with capacity
+  but no profile use availability 1.0 and count against
+  `existing_resource_profile_fallback_max_demand_fraction`.
+- A `zone_set` setting selects rows of profile files that hold several zone
+  sets, so ReEDS z134 and z90 profiles can share one file even where region
+  names repeat. Files without a `zone_set` column are used as they are.
+- `variable_resources` can name registry YAML files, or a list of files and
+  mappings merged in order, so a data release can ship the names of its
+  profile files. Relative profile names resolve from the registry file's
+  folder, then `RESOURCE_GROUP_PROFILES`.
+
 ### Changed
 
 - Variable resource technology names now come from a registry instead of the
@@ -31,6 +49,17 @@ and this project adheres to Semantic Versioning.
   agrees with the GenX→Macro converted case to 0.0002% with no manual
   re-encoding of either side. Anyone comparing against saved Macro results from
   an earlier version should expect higher objectives.
+
+### Deprecated
+
+- Existing variable resources defined by JSON resource groups (`resource_group`
+  on an `existing` registry entry, which the packaged defaults still use) log
+  a deprecation warning and will be removed in a future release. Profiles from
+  `existing.profiles` files are weighted by fleet capacity rather than the
+  resource group metadata's `capacity_mw`, so switching a resource to a profile
+  file changes its profile wherever a model region combines base regions whose
+  metadata capacity differed from the existing fleet, mostly for wind and
+  solar.
 
 ### Fixed
 
