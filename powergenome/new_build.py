@@ -1379,7 +1379,7 @@ def add_renewables_clusters(
                     "profiles_sha256",
                 ],
                 new_row=[
-                    f"{region}_{technology}_{detail_suffix}_UTC{settings.get('utc_offset', 0)}_file_{data_file_hash}",
+                    f"{region}_{technology}_{detail_suffix}_UTC{settings.get('utc_offset', 0)}_file_{data_file_hash}{zone_set_suffix}",
                     unique_hash,
                     str(metadata_path),
                     str(profiles_path),

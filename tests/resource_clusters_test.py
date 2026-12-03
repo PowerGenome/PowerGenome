@@ -544,3 +544,74 @@ class TestZoneSetFilter:
             zone_set="z2",
         )
         assert rg.metadata.read()["id"].tolist() == [2]
+
+    def test_new_build_cache_key_depends_on_zone_set(self, tmp_path):
+        """A cache warmed for one zone set must not be reused for another, and an
+        unset zone set must keep the cache key used before zone sets existed."""
+        from powergenome.new_build import add_renewables_clusters
+        from powergenome.util import calculate_file_hash, hash_string_sha256
+
+        group = tmp_path / "groups"
+        group.mkdir()
+        (group / "wind.json").write_text(
+            json.dumps(
+                {
+                    "technology": "landbasedwind",
+                    "existing": False,
+                    "metadata": "meta.csv",
+                    "profiles": "profiles.parquet",
+                }
+            )
+        )
+        (group / "meta.csv").write_text(
+            "zone_set,region,capacity_mw,cpa_id,interconnect_annuity\n"
+            "z1,A,10,a1,1000\nz2,A,30,a2,2000\n"
+        )
+        pd.DataFrame({"a1": np.full(8760, 0.2), "a2": np.full(8760, 0.6)}).to_parquet(
+            group / "profiles.parquet"
+        )
+
+        df = pd.DataFrame(
+            {"technology": ["LandbasedWind_Class1_Moderate"], "region": ["A"]}
+        )
+        cluster_def = {"region": "A", "technology": "landbasedwind"}
+
+        def run(zone_set):
+            settings = {
+                "RESOURCE_GROUPS": group,
+                "input_folder": tmp_path / "inputs",
+                "renewables_clusters": [dict(cluster_def)],
+            }
+            if zone_set:
+                settings["zone_set"] = zone_set
+            out = add_renewables_clusters(
+                df, "A", settings, cache_results=True, use_cache=True
+            )
+            return out["Max_Cap_MW"].dropna().sum()
+
+        cache_folder = (
+            tmp_path
+            / "inputs"
+            / "cluster_assignments"
+            / str(group).replace("/", "_").replace("\\", "_")
+        )
+        assert run("z1") == pytest.approx(10)
+        # Same region and technology, different zone set: must not reuse z1's cache.
+        assert run("z2") == pytest.approx(30)
+        assert len(list(cache_folder.glob("*_cluster_data.parquet"))) == 2
+
+        # Unset zone set: key matches the pre-zone_set formula, so existing caches
+        # stay valid.
+        assert run(None) == pytest.approx(40)
+        data_file_hash = (
+            f"{calculate_file_hash(group / 'meta.csv')}_"
+            f"{calculate_file_hash(group / 'profiles.parquet')}"
+        )
+        legacy_key = hash_string_sha256(
+            f"A_LandbasedWind_Class1_Moderate__technology_landbasedwind__UTC0_weather_yearall"
+            f"_file_{data_file_hash}"
+        )
+        assert (cache_folder / f"{legacy_key}_cluster_data.parquet").exists()
+        names = pd.read_csv(cache_folder / "hash_map.csv")["name"]
+        assert names.str.endswith("_zone_setz1").sum() == 1
+        assert names.str.endswith("_zone_setz2").sum() == 1
