@@ -175,6 +175,57 @@ EAST,all_hours,400,2030,high_data_center
 
 For a step-by-step guide see [Add Supplemental Hourly Demand](../../how-to/add-supplemental-demand.md).
 
+## Flexible Demand
+
+### `flexible_demand_table`
+
+**Type**: String or dictionary
+**Required**: When `flexible_demand_resources` is set
+**Example**: See below
+
+Long-format table of hourly load for each flexible demand resource. Its rows go through the same year, region, weather-year, region aggregation and UTC handling as `demand_table`.
+
+```yaml
+flexible_demand_table:
+  table_name: flexible_demand.parquet
+  scenario: high_ev
+```
+
+**Required columns**: `resource`, `region`, `time_index`, `load_mw`
+
+**Optional columns**: `year`, `weather_year`, `scenario`
+
+### `flexible_demand_resources`
+
+**Type**: Dictionary keyed by planning year, then resource name
+**Required**: No
+
+Creates a GenX flexible demand resource in each model region for every resource listed for the current planning year.
+
+```yaml
+flexible_demand_resources:
+  2035:
+    ev_charging:
+      fraction_shiftable: 0.8
+      included_in_demand: true
+      parameter_values:
+        Max_Flexible_Demand_Delay: 5
+        Max_Flexible_Demand_Advance: 0
+        Flexible_Demand_Energy_Eff: 1.0
+```
+
+- `fraction_shiftable` (required): `Existing_Cap_MW` is the peak hourly load over all modeled weather years times this value.
+- `included_in_demand` (default `true`): whether `demand_table` already includes this load. When `false`, the load is added to demand.
+- `parameter_values`: columns copied into the generators file.
+
+**Deprecated inputs**:
+
+- `demand_response_fn` / `demand_response`: a 4-row-header CSV. It is read only when `flexible_demand_table` isn't set, and supports one weather year.
+- `regional_load_includes_demand_response`: fallback for `included_in_demand`.
+- `electrification_stock_fn` / `electrification_scenario`.
+
+For a step-by-step guide see [Add Flexible Demand Resources](../../how-to/add-flexible-demand.md).
+
 ## Related Settings
 
 - [Data Tables](data-tables.md): Format specification for all data tables

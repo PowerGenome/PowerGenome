@@ -23,6 +23,7 @@ PowerGenome reads source data from files (CSV or Parquet) or a database. The Dat
 | `regional_cost_factor_table` | `regional_cost_factor` | `regional_cost_multipliers.csv` |
 | `demand_table` | `demand` | `load_curves.csv` |
 | `supplemental_demand_table` | `supplemental_demand` | `supplemental_demand.csv` |
+| `flexible_demand_table` | `flexible_demand` | `flexible_demand.csv` |
 | `emission_policies_table` | `emission_policies` | `emission_policies.csv` |
 | `demand_segments_table` | `demand_segments` | `demand_segments.csv` |
 | `distributed_capacity_table` | `distributed_capacity` | `distributed_capacity.csv` |
@@ -219,6 +220,23 @@ Adds hourly load before region aggregation. It uses `region`, `time_index`, and
 `load_mw`; optional `year` and `weather_year` select the applicable planning and
 weather years. See [Add Supplemental Demand](../../how-to/add-supplemental-demand.md)
 for coverage and aggregation rules.
+
+---
+
+## Flexible demand (`flexible_demand`)
+
+Hourly load of each flexible demand resource listed in `flexible_demand_resources`.
+See [Add Flexible Demand Resources](../../how-to/add-flexible-demand.md).
+
+| Column | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `resource` | string | Yes | Matches a key under `flexible_demand_resources.<year>` |
+| `region` | string | Yes | Base region or unaggregated model region |
+| `time_index` | integer | Yes | Hour within the weather year (1-based) |
+| `load_mw` | float | Yes | Flexible load in MW |
+| `year` | integer | No | Planning year |
+| `weather_year` | integer | No | Same values as the `demand` table |
+| `scenario` | string | No | At most one may remain after filtering |
 
 ---
 

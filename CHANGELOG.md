@@ -7,7 +7,30 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Flexible demand can be read from a long-format `flexible_demand_table`
+  through DataManager. It uses the same year, region, weather-year, region
+  aggregation and UTC handling as `demand_table`, so flexible resources now
+  work with multiple weather years. Each resource in
+  `flexible_demand_resources` takes an `included_in_demand` flag (default
+  `true`), and PowerGenome warns when included flexible load is larger than
+  total demand in any hour. Settings validation checks
+  `flexible_demand_resources` and the table's resources. See
+  `docs/how-to/add-flexible-demand.md`.
+
 ### Changed
+
+- Flexible demand is now treated as already included in demand by default.
+  Previously `demand_response_fn` load was added on top of demand unless
+  `regional_load_includes_demand_response: true` was set. Set
+  `included_in_demand: false` for each resource to keep the old behavior.
+- `demand_response_fn`, `regional_load_includes_demand_response` and
+  `electrification_stock_fn` flexible demand are deprecated and log a warning.
+  Flexible demand profiles are now read once per case and shared between
+  demand and the generator rows.
+- `Existing_Cap_MW` for flexible demand resources uses the peak load over all
+  modeled weather years.
 
 - Multi-period Macro cases now enforce the planned retirement requirements that
   GenX enforces, so their objectives increase. For the TX-3-zone example the

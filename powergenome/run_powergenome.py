@@ -33,7 +33,11 @@ from powergenome.GenX import (  # add_co2_costs_to_o_m,; add_misc_gen_values,; c
     round_col_values,
     set_int_cols,
 )
-from powergenome.load_profiles import make_final_load_curves, make_pre_dg_load_curves
+from powergenome.load_profiles import (
+    load_flexible_demand_profiles,
+    make_final_load_curves,
+    make_pre_dg_load_curves,
+)
 from powergenome.macro_inputs import MacroCaseBuilder
 from powergenome.settings import (
     Settings,
@@ -480,8 +484,18 @@ def main(**kwargs):
 
                 case_year_data = {}
                 case_period = scenario_settings_obj["case_period"]
+                # Load flexible demand once so gross demand and the flexible
+                # resources built from it use the same hourly profiles.
+                flexible_demand_profiles = (
+                    load_flexible_demand_profiles(settings=scenario_settings_obj)
+                    if args.load or args.gens
+                    else None
+                )
                 gross_demand = (
-                    make_pre_dg_load_curves(settings=scenario_settings_obj)
+                    make_pre_dg_load_curves(
+                        settings=scenario_settings_obj,
+                        flexible_demand_profiles=flexible_demand_profiles,
+                    )
                     if args.load
                     else None
                 )
@@ -491,6 +505,7 @@ def main(**kwargs):
                         sort_gens=args.sort_gens,
                         multi_period=args.multi_period,
                         gross_demand=gross_demand,
+                        flexible_demand_profiles=flexible_demand_profiles,
                         # Only periods after the first one retire capacity that a
                         # previous period made available. The flag used to track the
                         # first *iteration* of this loop, which is not the first
