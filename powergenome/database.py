@@ -76,6 +76,8 @@ class DataManager:
         "demand_segments_table": "demand_segments",
         # Supplemental demand table for adding extra hourly load (e.g. data center forecasts).
         "supplemental_demand_table": "supplemental_demand",
+        # Hourly load of flexible demand resources (see flexible_demand_resources).
+        "flexible_demand_table": "flexible_demand",
         # Distributed generation tables (support both legacy and new setting keys).
         # Code expects the standardized table name "distributed_profiles".
         "distributed_profile_table": "distributed_profiles",  # singular key

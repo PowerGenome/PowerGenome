@@ -25,11 +25,7 @@ from sklearn import cluster, preprocessing
 from powergenome.co2_pipeline_cost import merge_co2_pipeline_costs
 from powergenome.database import get_data
 from powergenome.distributed_gen import get_distributed_gen_capacity
-from powergenome.external_data import (
-    add_resource_max_cap_spur,
-    demand_response_resource_capacity,
-    make_demand_response_profiles,
-)
+from powergenome.external_data import add_resource_max_cap_spur
 from powergenome.financials import investment_cost_calculator
 from powergenome.fuels import fetch_fuel_prices, modify_fuel_prices
 from powergenome.GenX import (
@@ -44,6 +40,9 @@ from powergenome.GenX import (
     set_int_cols,
 )
 from powergenome.load_profiles import (
+    flexible_demand_resources_for_year,
+    flexible_demand_source,
+    load_flexible_demand_profiles,
     make_distributed_gen_profiles,
     make_pre_dg_load_curves,
 )
@@ -2050,6 +2049,7 @@ class GeneratorClusters:
         multi_period=False,
         include_retired_cap=False,
         gross_demand=None,
+        flexible_demand_profiles=None,
     ):
         """
 
@@ -2073,6 +2073,9 @@ class GeneratorClusters:
         self.multi_period = multi_period
         self.include_retired_cap = include_retired_cap
         self.gross_demand = gross_demand
+        # Shared with make_pre_dg_load_curves so flexible resources and demand use
+        # the same profiles. Loaded on first use when not provided.
+        self.flexible_demand_profiles = flexible_demand_profiles
         self.profile_fallback_fraction = validate_profile_fallback_fraction(
             settings.get(PROFILE_FALLBACK_FRACTION, 0.005)
         )
@@ -2126,40 +2129,44 @@ class GeneratorClusters:
     #     return df
 
     def create_demand_response_gen_rows(self):
-        """Create rows for demand response/management resources to include in the
-        generators file.
+        """Create rows for flexible demand resources to include in the generators file.
+
+        Profiles come from :func:`load_flexible_demand_profiles` (the
+        ``flexible_demand`` table or the deprecated ``demand_response_fn`` CSV),
+        or from the deprecated EFS stock files. The same profiles are used to
+        build gross demand, so both sides cover the same hours.
+
+        Each resource gets ``Existing_Cap_MW`` equal to its peak hourly load over
+        all modeled weather years times ``fraction_shiftable``, and an hourly
+        profile normalized by that peak.
 
         Returns
         -------
         DataFrame
-            One row for each region/DSM resource with values in all columns filled.
+            One row for each region/flexible resource with values in all columns
+            filled. Empty when no resources are configured for the model year.
         """
         logger.info("Creating flexible demand resources")
         year = self.settings["model_year"]
         df_list = []
         self.demand_response_profiles = {}
 
-        if not self.settings.get("flexible_demand_resources"):
+        resources = flexible_demand_resources_for_year(self.settings)
+        if not resources:
             logger.warning(
-                "A demand response file is included in extra inputs but the parameter "
-                "`flexible_demand_resources` is not in the settings file. No demand "
-                "response resources will be included with the generators."
+                "Flexible demand data are available but 'flexible_demand_resources' "
+                f"has no entries for the model year {year}. No flexible demand "
+                "resources will be included for this planning period."
             )
             return pd.DataFrame()
-        if year not in self.settings["flexible_demand_resources"].keys():
-            logger.warning(
-                f"The model year {year} is not included in your 'flexible_demand_resources' "
-                "parameter. No flexible demand resources will be included for this "
-                "planning period."
+
+        if self.flexible_demand_profiles is None:
+            self.flexible_demand_profiles = load_flexible_demand_profiles(
+                settings=self.settings
             )
-        if self.settings["flexible_demand_resources"][year] is None:
-            logger.warning(
-                "Your 'flexible_demand_resources' settings parameter has the value 'None' "
-                "for this planning period. No flexible demand resources will be included."
-            )
-        for resource, parameters in (
-            self.settings["flexible_demand_resources"].get(year, {}) or {}
-        ).items():
+
+        for resource, parameters in resources.items():
+            parameters = parameters or {}
             _df = pd.DataFrame(
                 index=self.settings["model_regions"],
                 columns=list(self.settings["generator_columns"]) + ["profile"],
@@ -2167,18 +2174,8 @@ class GeneratorClusters:
             _df = _df.drop(columns="Resource")
             _df["technology"] = resource
             _df["region"] = self.settings["model_regions"]
-            if self.settings.get("demand_response_fn"):
-                dr_path = (
-                    Path.cwd()
-                    / self.settings["input_folder"]
-                    / self.settings["demand_response_fn"]
-                )
-                dr_profile = make_demand_response_profiles(
-                    dr_path,
-                    resource,
-                    self.settings["model_year"],
-                    self.settings["demand_response"],
-                )
+            if resource in self.flexible_demand_profiles:
+                dr_profile = self.flexible_demand_profiles[resource]
             elif self.settings.get("electrification_stock_fn"):
                 if not self.settings.get("electrification_scenario"):
                     logger.warning(
@@ -2186,7 +2183,7 @@ class GeneratorClusters:
                         "but not 'electrification_scenario'. No flexible demand resources "
                         "can be included without a valid electrification scenario."
                     )
-                    pass
+                    return pd.DataFrame()
                 keep_regions, region_agg_map = regions_to_keep(
                     self.settings["model_regions"],
                     self.settings.get("region_aggregations", {}) or {},
@@ -2201,24 +2198,29 @@ class GeneratorClusters:
                     self.settings.get("EFS_DATA"),
                     self.settings.get("utc_offset"),
                 )
-            self.demand_response_profiles[resource] = dr_profile
-            # Add hourly profile to demand response rows
-            dr_cf = dr_profile / dr_profile.max()
-            dr_regions = [r for r in dr_cf.columns if r in _df.index]
-            _df = _df.loc[dr_regions, :]
-            _df["profile"] = list(dr_cf[dr_regions].values.T)
-
-            dr_capacity = demand_response_resource_capacity(
-                dr_profile, resource, self.settings
-            )
-
-            # This is to solve a bug with only one region. Need to come back and solve
-            # in a better fashion.
-            if len(dr_capacity) > 1:
-                dr_capacity_scenario = dr_capacity.squeeze()
             else:
-                dr_capacity_scenario = dr_capacity
-            _df["Existing_Cap_MW"] = _df["region"].map(dr_capacity_scenario)
+                raise ValueError(
+                    f"No hourly profile was found for the flexible demand resource "
+                    f"'{resource}'. Add it to the 'flexible_demand_table'."
+                )
+            self.demand_response_profiles[resource] = dr_profile
+
+            dr_regions = [r for r in dr_profile.columns if r in _df.index]
+            peak = dr_profile[dr_regions].max()
+            # Normalize by the peak over all weather years; all-zero regions stay 0.
+            dr_cf = (dr_profile[dr_regions] / peak.where(peak > 0)).fillna(0)
+            _df = _df.loc[dr_regions, :]
+            _df["profile"] = list(dr_cf.values.T)
+
+            if parameters.get("fraction_shiftable") is None:
+                raise KeyError(
+                    f"The flexible demand resource '{resource}' needs a "
+                    "'fraction_shiftable' value under "
+                    f"'flexible_demand_resources.{year}.{resource}'."
+                )
+            _df["Existing_Cap_MW"] = _df["region"].map(
+                peak * float(parameters["fraction_shiftable"])
+            )
 
             if not parameters.get("parameter_values"):
                 logger.warning(
@@ -2561,9 +2563,7 @@ class GeneratorClusters:
                 # None or self.offshore_spur_costs,
             ).pipe(add_transmission_inv_cost)
 
-        if self.settings.get("demand_response_fn") or self.settings.get(
-            "electrification_stock_fn"
-        ):
+        if flexible_demand_source(self.settings) is not None:
             dr_rows = self.create_demand_response_gen_rows()
             self.new_generators = pd.concat(
                 [self.new_generators, dr_rows], sort=False, ignore_index=True

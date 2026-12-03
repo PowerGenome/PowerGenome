@@ -20,6 +20,7 @@ These guides provide step-by-step instructions for specific tasks. Each guide as
 - **[Configure Capacity Reserve Requirements](configure-capacity-reserves.md)**: Specify technology credit values for capacity reserve constraints
 - **[Run Multi-Scenario Studies](run-scenarios.md)**: Set up and execute multi-scenario runs with parameter variations
 - **[Add Supplemental Hourly Demand](add-supplemental-demand.md)**: Inject additional hourly demand (data-center forecasts, new industrial loads) on top of baseline demand profiles
+- **[Add Flexible Demand Resources](add-flexible-demand.md)**: Model shiftable load (EV charging, water heating) as GenX flexible demand resources
 
 ## Data
 
@@ -48,6 +49,7 @@ These guides provide step-by-step instructions for specific tasks. Each guide as
 | Run sensitivity analysis | [Run Scenarios](run-scenarios.md) | Medium |
 | Filter renewable sites by LCOE | [Configure Renewable Clusters](configure-renewable-clusters.md) | Medium |
 | Add data-center or industrial load | [Add Supplemental Hourly Demand](add-supplemental-demand.md) | Easy |
+| Add shiftable load (EVs, water heating) | [Add Flexible Demand Resources](add-flexible-demand.md) | Medium |
 | Validate settings before a run | [Validate Settings](validate-settings.md) | Easy |
 | Download PowerGenome data from Zenodo | [Download Data from Zenodo](download-data.md) | Easy |
 

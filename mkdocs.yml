@@ -105,6 +105,7 @@ nav:
     - Run Multi-Scenario Studies: how-to/run-scenarios.md
     - Configure Energy Share Requirements: how-to/energy-share-requirements.md
     - Add Supplemental Hourly Demand: how-to/add-supplemental-demand.md
+    - Add Flexible Demand Resources: how-to/add-flexible-demand.md
     - Validate Settings: how-to/validate-settings.md
     - Debugging: how-to/debugging.md
     - Publish a Release: how-to/publish-release.md

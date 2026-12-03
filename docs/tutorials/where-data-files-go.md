@@ -247,7 +247,7 @@ resolve under `input_folder`:
 | --- | --- | --- |
 | `scenario_definitions_fn` | Case and planning-year matrix | Running multiple scenarios |
 | `reserves_fn` | Operating reserve requirements | Reserves are modelled from a file |
-| `demand_response_fn` | Hourly demand-response profiles | Flexible demand resources are used |
+| `demand_response_fn` | Deprecated hourly flexible demand CSV; use `flexible_demand_table` | Legacy flexible demand setups |
 | `regional_load_fn` | User-supplied hourly load curves | You bypass the demand table |
 | `user_region_geodata_fn` | User region polygons | Custom region mapping is needed |
 | `co2_pipeline_cost_fn` | CO2 pipeline and storage cost percentiles | `co2_pipeline_filters` is set |

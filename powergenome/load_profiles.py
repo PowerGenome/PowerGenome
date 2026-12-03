@@ -189,24 +189,7 @@ def make_load_curves(
     ).name.to_list()
     weather_years = None
     if "weather_year" in load_curve_columns:
-        if settings.get("weather_year"):
-            weather_years = (
-                settings["weather_year"]
-                if isinstance(settings["weather_year"], list)
-                else [settings["weather_year"]]
-            )
-        else:
-            # find available weather years for the model year in the demand table
-            s = f"""
-                SELECT DISTINCT weather_year
-                FROM demand
-                WHERE year = {settings["model_year"]}
-                """
-            data_weather_years = get_data(
-                "demand",
-                query=s,
-            ).weather_year.to_list()
-            weather_years = data_weather_years
+        weather_years = _demand_weather_years(settings, demand_has_weather_year=True)
 
     filters = [
         [
@@ -279,6 +262,86 @@ def make_load_curves(
     #     # load_curves = pd.read_sql_query(sql=s, con=pg_engine, params=params)
     #     load_curves = load_data(data_location, pg_table, query=s)
 
+    return _long_load_to_wide(
+        load_curves, region_agg_map, utc_offset=settings.get("utc_offset", 0)
+    )
+
+
+def _demand_weather_years(
+    settings: dict, demand_has_weather_year: Optional[bool] = None
+) -> Optional[List]:
+    """Weather years to model, from settings or the ``demand`` table.
+
+    Returns the ``weather_year`` setting as a list when it is set. Otherwise
+    returns the distinct weather years available for ``model_year`` in the
+    ``demand`` table, or ``None`` when the table is not registered or has no
+    ``weather_year`` column.
+
+    Parameters
+    ----------
+    settings : dict
+        Scenario settings with ``model_year`` and optionally ``weather_year``.
+    demand_has_weather_year : bool, optional
+        Pass ``True`` when the caller already knows the ``demand`` table has a
+        ``weather_year`` column, to skip looking it up.
+    """
+    if settings.get("weather_year"):
+        wy = settings["weather_year"]
+        return list(wy) if isinstance(wy, (list, tuple)) else [wy]
+
+    if demand_has_weather_year is None:
+        demand_has_weather_year = "demand" in list_tables() and (
+            "weather_year" in _table_columns("demand")
+        )
+    if not demand_has_weather_year:
+        return None
+    s = f"""
+        SELECT DISTINCT weather_year
+        FROM demand
+        WHERE year = {settings["model_year"]}
+        """
+    return get_data("demand", query=s).weather_year.to_list()
+
+
+def _table_columns(table_name: str) -> List[str]:
+    """Return the column names of a DataManager table."""
+    try:
+        col_info = get_data(table_name, query=f"PRAGMA table_info('{table_name}')")
+        return col_info["name"].tolist()
+    except Exception:
+        col_info = get_data(table_name, query=f"DESCRIBE {table_name}")
+        return col_info.iloc[:, 0].tolist()
+
+
+def _long_load_to_wide(
+    load_curves: pd.DataFrame,
+    region_agg_map: Dict[str, str],
+    utc_offset: int = 0,
+) -> pd.DataFrame:
+    """Turn long hourly load into a wide frame of model-region columns.
+
+    Base regions are mapped to model regions and summed, February 29 is removed
+    from a single leap year (8784 hours), and profiles are shifted from UTC.
+    Base load and flexible demand both use this so their hours line up.
+
+    Parameters
+    ----------
+    load_curves : pd.DataFrame
+        Long load with columns ``region``, ``time_index`` and ``load_mw``.
+        ``time_index`` must already be numbered sequentially across weather years
+        (see :func:`_renumber_load_hours`).
+    region_agg_map : dict
+        Mapping of base region to aggregated model region.
+    utc_offset : int, optional
+        Hours to shift profiles from UTC, by default 0.
+
+    Returns
+    -------
+    pd.DataFrame
+        Wide hourly load in MW with one column per region and an integer
+        ``time_index`` index starting at 1.
+    """
+    load_curves = load_curves.copy()
     load_curves.loc[load_curves.region.isin(region_agg_map), "region"] = (
         load_curves.region.map(region_agg_map)
     )
@@ -295,7 +358,7 @@ def make_load_curves(
 
     # Shift load from UTC
     for col in lc_wide:
-        lc_wide[col] = np.roll(lc_wide[col].values, settings.get("utc_offset", 0))
+        lc_wide[col] = np.roll(lc_wide[col].values, utc_offset or 0)
 
     lc_wide.index.name = "time_index"
     if lc_wide.index.min() == 0:
@@ -304,32 +367,313 @@ def make_load_curves(
     return lc_wide
 
 
-def add_demand_response_resource_load(load_curves, settings):
-    dr_path = Path(settings["input_folder"]) / settings["demand_response_fn"]
-    dr_types = list(
-        settings["flexible_demand_resources"][settings["model_year"]].keys()
-    )
+# ---------------------------------------------------------------------------
+# Flexible demand
+# ---------------------------------------------------------------------------
 
-    dr_curves = make_demand_response_profiles(
-        dr_path, list(dr_types)[0], settings["model_year"], settings["demand_response"]
-    )
+FLEXIBLE_DEMAND_TABLE = "flexible_demand"
+FLEXIBLE_DEMAND_REQUIRED_COLS = ("resource", "region", "time_index", "load_mw")
 
-    if len(dr_types) > 1:
-        for dr in dr_types[1:]:
-            _dr_curves = make_demand_response_profiles(
-                dr_path, dr, settings["model_year"], settings["demand_response"]
+
+def flexible_demand_resources_for_year(settings: dict) -> Dict[str, dict]:
+    """Return the ``flexible_demand_resources`` entries for ``model_year``."""
+    all_years = settings.get("flexible_demand_resources") or {}
+    year = settings.get("model_year")
+    resources = all_years.get(year)
+    if resources is None and year is not None:
+        resources = all_years.get(str(year))
+    return resources or {}
+
+
+def flexible_demand_source(settings: dict) -> Optional[str]:
+    """Name the source of flexible demand profiles for this run.
+
+    Returns
+    -------
+    str or None
+        ``"table"`` when the DataManager ``flexible_demand`` table is registered,
+        ``"legacy_csv"`` when only ``demand_response_fn`` is set, ``"efs"`` when
+        only ``electrification_stock_fn`` is set, otherwise ``None``.
+    """
+    if FLEXIBLE_DEMAND_TABLE in list_tables():
+        return "table"
+    if settings.get("demand_response_fn"):
+        return "legacy_csv"
+    if settings.get("electrification_stock_fn"):
+        return "efs"
+    return None
+
+
+def resource_included_in_demand(settings: dict, resource: str) -> bool:
+    """Whether a flexible resource's load is already in the base demand.
+
+    Uses ``flexible_demand_resources[model_year][resource]["included_in_demand"]``
+    when set. Otherwise falls back to the deprecated global
+    ``regional_load_includes_demand_response`` and then to ``True``.
+    """
+    params = flexible_demand_resources_for_year(settings).get(resource) or {}
+    if params.get("included_in_demand") is not None:
+        return bool(params["included_in_demand"])
+    legacy = settings.get("regional_load_includes_demand_response")
+    if legacy is not None:
+        logger.warning(
+            "The settings parameter 'regional_load_includes_demand_response' is "
+            "deprecated. Set 'included_in_demand' for each resource under "
+            "'flexible_demand_resources.<year>.<resource>' instead."
+        )
+        return bool(legacy)
+    return True
+
+
+@auto_fill_settings()
+def load_flexible_demand_profiles(settings: dict = None) -> Dict[str, pd.DataFrame]:
+    """Load hourly flexible demand for each configured resource.
+
+    Profiles come from the DataManager ``flexible_demand`` table, or from the
+    deprecated ``demand_response_fn`` CSV when that table is not registered.
+    Profiles from the table go through the same weather-year renumbering, region
+    aggregation, Feb 29 removal and UTC shift as base demand, so they line up
+    hour for hour with the load curves.
+
+    Parameters
+    ----------
+    settings : dict, optional
+        Scenario settings. Uses ``model_year``, ``model_regions``,
+        ``region_aggregations``, ``weather_year``, ``utc_offset`` and
+        ``flexible_demand_resources``.
+
+    Returns
+    -------
+    dict[str, pd.DataFrame]
+        Wide hourly flexible load (MW) for each resource, with model-region
+        columns and a ``time_index`` index starting at 1. Empty when no resources
+        are configured for ``model_year`` or the source is the EFS stock files,
+        which are handled separately.
+
+    Raises
+    ------
+    ValueError
+        The table is missing required columns, still has more than one scenario
+        after filtering, or has no rows for a configured resource.
+    """
+    resources = flexible_demand_resources_for_year(settings)
+    source = flexible_demand_source(settings)
+    if not resources:
+        if source in ("table", "legacy_csv"):
+            logger.info(
+                "Flexible demand data are available but 'flexible_demand_resources' "
+                f"has no entries for {settings.get('model_year')}. No flexible "
+                "demand resources will be created."
             )
-            dr_curves = dr_curves + _dr_curves
+        return {}
 
-    for col in dr_curves.columns:
-        try:
-            load_curves.loc[:, col] += dr_curves[col].values
-        except KeyError:
-            pass
+    if source == "table":
+        return _load_flexible_demand_table(settings, list(resources))
+    if source == "legacy_csv":
+        logger.warning(
+            "The settings parameter 'demand_response_fn' is deprecated. Put flexible "
+            "demand in a long-format table and point 'flexible_demand_table' at it."
+        )
+        return _load_flexible_demand_legacy_csv(settings, list(resources))
+    return {}
 
-    load_curves.index.name = "time_index"
-    load_curves.index = load_curves.index + 1
 
+def _load_flexible_demand_table(
+    settings: dict, resources: List[str]
+) -> Dict[str, pd.DataFrame]:
+    """Read flexible demand from the DataManager table (see
+    :func:`load_flexible_demand_profiles`)."""
+    keep_regions, region_agg_map = regions_to_keep(
+        settings["model_regions"], settings.get("region_aggregations", {}) or {}
+    )
+    cols = _table_columns(FLEXIBLE_DEMAND_TABLE)
+    missing_cols = [c for c in FLEXIBLE_DEMAND_REQUIRED_COLS if c not in cols]
+    if missing_cols:
+        raise ValueError(
+            "The flexible_demand table is missing required column(s): "
+            f"{', '.join(missing_cols)}. It must include "
+            f"{', '.join(repr(c) for c in FLEXIBLE_DEMAND_REQUIRED_COLS)}."
+        )
+
+    has_wy_col = "weather_year" in cols
+    weather_years = _demand_weather_years(settings)
+
+    conjunction = [
+        ("resource", "in", list(resources)),
+        ("region", "in", list(keep_regions)),
+    ]
+    if "year" in cols:
+        conjunction.append(("year", "=", settings["model_year"]))
+    if has_wy_col and weather_years:
+        conjunction.append(("weather_year", "in", list(weather_years)))
+    get_cols = [
+        c
+        for c in list(FLEXIBLE_DEMAND_REQUIRED_COLS) + ["weather_year", "scenario"]
+        if c in cols
+    ]
+    flex = get_data(FLEXIBLE_DEMAND_TABLE, columns=get_cols, filters=[conjunction])
+
+    if "scenario" in flex.columns:
+        scenarios = sorted(str(s) for s in flex["scenario"].dropna().unique())
+        if len(scenarios) > 1:
+            raise ValueError(
+                "The flexible_demand table contains multiple scenarios "
+                f"({', '.join(repr(s) for s in scenarios)}) but no scenario has been "
+                "selected. Specify which scenario to use in your settings file, for "
+                "example:\n\n"
+                "    flexible_demand_table:\n"
+                "      table_name: <your_table_or_file>\n"
+                f"      scenario: {scenarios[0]}"
+            )
+
+    found = set(flex["resource"].unique())
+    missing = [r for r in resources if r not in found]
+    if missing:
+        raise ValueError(
+            f"No rows in the flexible_demand table for resource(s) {missing} in "
+            f"model year {settings['model_year']} and the model regions. These are "
+            "listed under 'flexible_demand_resources' in your settings file. "
+            f"Resources found: {sorted(found)}."
+        )
+
+    profiles = {}
+    for resource in resources:
+        rdf = flex.loc[
+            flex["resource"] == resource,
+            ["region", "time_index", "load_mw"]
+            + (["weather_year"] if has_wy_col else []),
+        ]
+        missing_regions = set(keep_regions) - set(rdf["region"].unique())
+        missing_model_regions = sorted(
+            r
+            for r in settings["model_regions"]
+            if r not in set(rdf["region"].map(lambda x: region_agg_map.get(x, x)))
+        )
+        if missing_model_regions:
+            logger.warning(
+                f"Flexible demand resource '{resource}' has no rows for model "
+                f"region(s) {missing_model_regions}. No '{resource}' resource will be "
+                "created there."
+            )
+        elif missing_regions:
+            logger.info(
+                f"Flexible demand resource '{resource}' has no rows for base "
+                f"region(s) {sorted(missing_regions)}."
+            )
+
+        if has_wy_col and not weather_years and rdf["weather_year"].nunique() > 1:
+            raise ValueError(
+                f"The flexible_demand table has more than one weather year for "
+                f"'{resource}', but the demand data don't have weather years. Set "
+                "'weather_year' in your settings file or filter the table to one "
+                "weather year."
+            )
+        if weather_years and (has_wy_col or len(weather_years) > 1):
+            if not has_wy_col:
+                # Same profile in every modeled weather year, like supplemental
+                # demand rows without a weather_year.
+                rdf = pd.concat(
+                    [rdf.assign(weather_year=wy) for wy in weather_years],
+                    ignore_index=True,
+                )
+            rdf = _renumber_load_hours(rdf, weather_years)
+        profiles[resource] = _long_load_to_wide(
+            rdf, region_agg_map, utc_offset=settings.get("utc_offset", 0)
+        ).reindex(
+            columns=[
+                r for r in settings["model_regions"] if r not in missing_model_regions
+            ]
+        )
+
+    return profiles
+
+
+def _load_flexible_demand_legacy_csv(
+    settings: dict, resources: List[str]
+) -> Dict[str, pd.DataFrame]:
+    """Read the deprecated ``demand_response_fn`` CSV.
+
+    The CSV has a 4-row header (resource / year / scenario / region) and is
+    already in model regions and local time, so no aggregation or UTC shift is
+    applied.
+    """
+    weather_years = settings.get("weather_year")
+    if isinstance(weather_years, (list, tuple)) and len(weather_years) > 1:
+        raise ValueError(
+            "The deprecated 'demand_response_fn' file has one year of hourly data and "
+            "can't be used with more than one weather year. Move flexible demand into "
+            "a 'flexible_demand_table' with a 'weather_year' column."
+        )
+    dr_path = Path(settings["input_folder"]) / settings["demand_response_fn"]
+    profiles = {}
+    for resource in resources:
+        prof = make_demand_response_profiles(
+            dr_path, resource, settings["model_year"], settings["demand_response"]
+        )
+        prof = prof.reset_index(drop=True)
+        prof.index = prof.index + 1
+        prof.index.name = "time_index"
+        prof.columns.name = None
+        profiles[resource] = prof.reindex(
+            columns=[r for r in settings["model_regions"] if r in prof.columns]
+        ).astype(float)
+    return profiles
+
+
+def add_flexible_demand(
+    load_curves: pd.DataFrame,
+    flexible_demand_profiles: Dict[str, pd.DataFrame],
+    settings: dict,
+) -> pd.DataFrame:
+    """Add flexible demand that isn't already in the base load.
+
+    Resources with ``included_in_demand: false`` are added to ``load_curves``.
+    For resources that are included (the default), the load is left as is and a
+    warning is logged for any hours where flexible load is larger than total
+    demand, which means the data don't match.
+
+    Parameters
+    ----------
+    load_curves : pd.DataFrame
+        Wide hourly gross demand with model-region columns.
+    flexible_demand_profiles : dict[str, pd.DataFrame]
+        Output of :func:`load_flexible_demand_profiles`.
+    settings : dict
+        Scenario settings.
+
+    Returns
+    -------
+    pd.DataFrame
+        A copy of ``load_curves`` with non-included flexible demand added.
+
+    Raises
+    ------
+    ValueError
+        A profile doesn't have the same hours as ``load_curves``.
+    """
+    load_curves = load_curves.copy()
+    for resource, prof in flexible_demand_profiles.items():
+        if len(prof) != len(load_curves):
+            raise ValueError(
+                f"Flexible demand resource '{resource}' has {len(prof)} hours but "
+                f"demand has {len(load_curves)}. Flexible demand must cover the same "
+                "weather years and hours as the demand table."
+            )
+        regions = [r for r in prof.columns if r in load_curves.columns]
+        values = prof[regions].to_numpy(dtype=float)
+        if resource_included_in_demand(settings, resource):
+            over = values > load_curves[regions].to_numpy(dtype=float) + 1e-6
+            if over.any():
+                counts = dict(zip(regions, over.sum(axis=0).tolist()))
+                counts = {r: n for r, n in counts.items() if n}
+                logger.warning(
+                    f"Flexible demand resource '{resource}' is set as included in "
+                    "demand, but its load is larger than total demand in some hours "
+                    f"(hours per region: {counts}). Check that the flexible demand "
+                    "data match the demand table, or set 'included_in_demand: false'."
+                )
+        else:
+            load_curves[regions] = load_curves[regions].astype(float) + values
     return load_curves
 
 
@@ -1025,6 +1369,7 @@ def add_supplemental_demand(
 def make_pre_dg_load_curves(
     data_location: Path | str = None,
     settings: dict = None,
+    flexible_demand_profiles: Optional[Dict[str, pd.DataFrame]] = None,
 ) -> pd.DataFrame:
     """Create unrounded hourly model-region demand before DG subtraction.
 
@@ -1037,6 +1382,9 @@ def make_pre_dg_load_curves(
         Scenario settings, including model regions, planning/weather years, demand
         sources, and any demand-response or electrification adjustments. Defaults
         to the current settings.
+    flexible_demand_profiles : dict[str, pd.DataFrame], optional
+        Output of :func:`load_flexible_demand_profiles` for the same scenario.
+        Loaded here when not provided.
 
     Returns
     -------
@@ -1108,16 +1456,19 @@ def make_pre_dg_load_curves(
         except ValueError:
             raise ValueError("All load curves are null.")
 
-    if settings.get("demand_response_fn"):
-        if settings.get("regional_load_includes_demand_response"):
-            load_curves_before_dg = load_curves_before_dr
-        else:
-            load_curves_before_dg = add_demand_response_resource_load(
-                load_curves_before_dr, settings
-            )
-    elif settings.get("electrification_stock_fn") and settings.get(
-        "electrification_scenario"
-    ):
+    flex_source = flexible_demand_source(settings)
+    if flex_source in ("table", "legacy_csv"):
+        if flexible_demand_profiles is None:
+            flexible_demand_profiles = load_flexible_demand_profiles(settings=settings)
+        load_curves_before_dg = add_flexible_demand(
+            load_curves_before_dr, flexible_demand_profiles, settings
+        )
+    elif flex_source == "efs" and settings.get("electrification_scenario"):
+        logger.warning(
+            "Building flexible demand from 'electrification_stock_fn' is deprecated. "
+            "Put flexible demand in a long-format table and point "
+            "'flexible_demand_table' at it."
+        )
         load_curves_before_dg = load_curves_before_dr.copy()
 
         flex_profiles = electrification_profiles(

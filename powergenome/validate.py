@@ -538,6 +538,130 @@ def _check_fuel_consistency(settings: dict) -> List[ValidationResult]:
 # Phase 1 entry point
 # ──────────────────────────────────────────────────────────────────────────────
 
+_FLEX_RESOURCE_KEYS = {"fraction_shiftable", "included_in_demand", "parameter_values"}
+
+
+def _check_flexible_demand_settings(settings: dict) -> List[ValidationResult]:
+    """ERROR for malformed ``flexible_demand_resources`` entries.
+
+    Each resource needs a ``fraction_shiftable`` between 0 and 1. Only
+    ``fraction_shiftable``, ``included_in_demand`` (bool) and ``parameter_values``
+    (dict) are allowed. Resources also need a source of hourly profiles:
+    ``flexible_demand_table`` or the deprecated ``demand_response_fn`` /
+    ``electrification_stock_fn``.
+    """
+    results = []
+    flex = settings.get("flexible_demand_resources")
+    if not flex:
+        return results
+    if not isinstance(flex, dict):
+        return [
+            _err(
+                "flexible_demand",
+                "'flexible_demand_resources' must be a mapping of model year to "
+                "resources",
+            )
+        ]
+
+    any_resources = False
+    for year, resources in flex.items():
+        if not resources:
+            continue
+        if not isinstance(resources, dict):
+            results.append(
+                _err(
+                    "flexible_demand",
+                    f"'flexible_demand_resources.{year}' must be a mapping of "
+                    "resource name to parameters",
+                )
+            )
+            continue
+        for resource, params in resources.items():
+            any_resources = True
+            where = f"flexible_demand_resources.{year}.{resource}"
+            params = params or {}
+            if not isinstance(params, dict):
+                results.append(_err("flexible_demand", f"'{where}' must be a mapping"))
+                continue
+            unknown = sorted(set(params) - _FLEX_RESOURCE_KEYS)
+            if unknown:
+                results.append(
+                    _err(
+                        "flexible_demand",
+                        f"Unknown key(s) {unknown} in '{where}'",
+                        detail=f"Allowed keys: {sorted(_FLEX_RESOURCE_KEYS)}",
+                    )
+                )
+            frac = params.get("fraction_shiftable")
+            if frac is None:
+                results.append(
+                    _err(
+                        "flexible_demand", f"'{where}' is missing 'fraction_shiftable'"
+                    )
+                )
+            elif (
+                isinstance(frac, bool)
+                or not isinstance(frac, (int, float))
+                or not 0 <= frac <= 1
+            ):
+                results.append(
+                    _err(
+                        "flexible_demand",
+                        f"'{where}.fraction_shiftable' must be a number between 0 "
+                        f"and 1, got {frac!r}",
+                    )
+                )
+            included = params.get("included_in_demand")
+            if included is not None and not isinstance(included, bool):
+                results.append(
+                    _err(
+                        "flexible_demand",
+                        f"'{where}.included_in_demand' must be true or false, got "
+                        f"{included!r}",
+                    )
+                )
+            pv = params.get("parameter_values")
+            if pv is not None and not isinstance(pv, dict):
+                results.append(
+                    _err(
+                        "flexible_demand",
+                        f"'{where}.parameter_values' must be a mapping of column "
+                        "name to value",
+                    )
+                )
+
+    if any_resources:
+        try:
+            from powergenome.database import get_table_setting_value
+
+            has_table = bool(get_table_setting_value(settings, "flexible_demand_table"))
+        except Exception:
+            has_table = bool(settings.get("flexible_demand_table"))
+        if not (
+            has_table
+            or settings.get("demand_response_fn")
+            or settings.get("electrification_stock_fn")
+        ):
+            results.append(
+                _err(
+                    "flexible_demand",
+                    "'flexible_demand_resources' is set but there is no source of "
+                    "hourly flexible demand — set 'flexible_demand_table'",
+                )
+            )
+    if settings.get("regional_load_includes_demand_response") is not None:
+        results.append(
+            _warn(
+                "flexible_demand",
+                "'regional_load_includes_demand_response' is deprecated — set "
+                "'included_in_demand' for each resource in "
+                "'flexible_demand_resources' instead",
+            )
+        )
+
+    return results
+
+
 _PHASE1_CHECKS = [
     _check_required_keys,
     _check_year_list_consistency,
@@ -545,6 +669,7 @@ _PHASE1_CHECKS = [
     _check_region_consistency,
     _check_model_tag_coverage,
     _check_fuel_consistency,
+    _check_flexible_demand_settings,
 ]
 
 
@@ -1022,12 +1147,94 @@ def _check_aggregation_base_regions(settings: dict, dm: Any) -> List[ValidationR
 # Phase 2 entry point
 # ──────────────────────────────────────────────────────────────────────────────
 
+
+def _check_flexible_demand_table(settings: dict, dm: Any) -> List[ValidationResult]:
+    """ERROR if a configured flexible demand resource has no rows in the
+    ``flexible_demand`` table for its model year.
+
+    WARNING if the table is loaded but no flexible demand resources are
+    configured, so the table is unused.
+    """
+    results = []
+    if "flexible_demand" not in (dm.available_tables or set()):
+        return results
+
+    flex = settings.get("flexible_demand_resources") or {}
+    configured = {
+        year: list(resources)
+        for year, resources in flex.items()
+        if isinstance(resources, dict) and resources
+    }
+    if not configured:
+        results.append(
+            _warn(
+                "flexible_demand",
+                "The 'flexible_demand' table is loaded but "
+                "'flexible_demand_resources' has no resources, so it won't be used",
+            )
+        )
+        return results
+
+    try:
+        cols = dm.get_data(
+            "flexible_demand", query="PRAGMA table_info('flexible_demand')"
+        )["name"].tolist()
+        select = "resource, year" if "year" in cols else "resource"
+        available = dm.get_data(
+            "flexible_demand",
+            query=f"SELECT DISTINCT {select} FROM flexible_demand",
+        )
+    except Exception as exc:
+        results.append(
+            _warn(
+                "flexible_demand",
+                f"Could not load flexible_demand table for validation: {exc}",
+            )
+        )
+        return results
+
+    missing_cols = [
+        c for c in ("resource", "region", "time_index", "load_mw") if c not in cols
+    ]
+    if missing_cols:
+        results.append(
+            _err(
+                "flexible_demand",
+                f"The 'flexible_demand' table is missing required column(s) "
+                f"{missing_cols}",
+            )
+        )
+        return results
+
+    for year, resources in configured.items():
+        if "year" in available.columns:
+            in_year = available.loc[
+                available["year"].astype(str) == str(year), "resource"
+            ]
+        else:
+            in_year = available["resource"]
+        missing = sorted(set(resources) - set(in_year.astype(str)))
+        if missing:
+            results.append(
+                _err(
+                    "flexible_demand",
+                    f"Flexible demand resource(s) {missing} for {year} have no rows "
+                    "in the 'flexible_demand' table",
+                    detail=f"Resources in the table for {year}: "
+                    f"{sorted(set(in_year.astype(str)))}",
+                )
+            )
+
+    return results
+
+
 _PHASE2_CHECKS = [
     _check_data_tables_loaded,
     _check_aggregation_base_regions,
     _check_transmission_regions,
     _check_fuel_price_coverage,
     _check_new_resource_cost_years,
+    _check_flexible_demand_table,
 ]
 
 

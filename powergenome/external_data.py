@@ -64,36 +64,6 @@ def make_demand_response_profiles(
     return resource_df
 
 
-def demand_response_resource_capacity(df, resource_name, settings):
-    """Calculate the maximum capacity value to assign a demand response/DSM resource
-
-    Parameters
-    ----------
-    df : DataFrame
-        Hourly demand profile in each region of a single DR resource
-    resource_name : str
-        Name of the resource, which should match the settings file
-    settings : dict
-        User-defined parameters from a settings file
-
-    Returns
-    -------
-    DataFrame
-        Index of scenarios and columns of regions, values represent shiftable capacity.
-    """
-
-    year = settings["model_year"]
-    fraction_shiftable = settings["flexible_demand_resources"][year][resource_name][
-        "fraction_shiftable"
-    ]
-
-    # peak_load = df.groupby(["scenario"]).max()
-    peak_load = df.max()
-    shiftable_capacity = peak_load * fraction_shiftable
-
-    return shiftable_capacity
-
-
 def add_resource_max_cap_spur(
     new_resource_df: pd.DataFrame, settings: dict, capacity_col: str = "Max_Cap_MW"
 ) -> pd.DataFrame:

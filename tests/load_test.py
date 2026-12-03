@@ -548,7 +548,7 @@ def test_pre_dg_load_curves_model_and_weather_years(monkeypatch):
 
 @pytest.mark.parametrize("includes_response", [False, True])
 def test_pre_dg_load_curves_demand_response(monkeypatch, includes_response):
-    """Demand response is included in gross demand only when not already present."""
+    """Legacy demand_response_fn load is added only when not already present."""
     user_demand = _base_load_curves(n_hours=2, regions=("R1",), base_load=100.25)
     original = user_demand.copy(deep=True)
     monkeypatch.setattr(
@@ -562,8 +562,9 @@ def test_pre_dg_load_curves_demand_response(monkeypatch, includes_response):
         "input_folder": ".",
         "demand_response_fn": "response.csv",
         "demand_response": {},
-        "flexible_demand_resources": {2030: {"EV": {}}},
-        "regional_load_includes_demand_response": includes_response,
+        "flexible_demand_resources": {
+            2030: {"EV": {"included_in_demand": includes_response}}
+        },
     }
 
     gross = lp_mod.make_pre_dg_load_curves(settings=settings)
@@ -571,7 +572,7 @@ def test_pre_dg_load_curves_demand_response(monkeypatch, includes_response):
     np.testing.assert_allclose(
         gross["R1"], [100.25, 100.25] if includes_response else [101.75, 102.75]
     )
-    assert response.call_count == (0 if includes_response else 1)
+    assert response.call_count == 1
     pd.testing.assert_frame_equal(user_demand, original)
 
 

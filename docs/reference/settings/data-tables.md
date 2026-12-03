@@ -164,6 +164,7 @@ Every setting below accepts a single configuration or a list of them.
 | `regional_cost_factor_table` | `regional_cost_factor` | Regional construction multipliers. |
 | `demand_table` | `demand` | Hourly demand. |
 | `supplemental_demand_table` | `supplemental_demand` | Additional demand profiles. |
+| `flexible_demand_table` | `flexible_demand` | Hourly load of flexible demand resources. |
 | `emission_policies_table` | `emission_policies` | Regional policy requirements. |
 | `demand_segments_table` | `demand_segments` | Demand segmentation and unserved-energy costs. |
 | `distributed_capacity_table` | `distributed_capacity` | Distributed capacity by model region and year. |
