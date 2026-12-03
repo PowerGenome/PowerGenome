@@ -581,9 +581,7 @@ def _check_flexible_demand_settings(settings: dict) -> List[ValidationResult]:
             where = f"flexible_demand_resources.{year}.{resource}"
             params = params or {}
             if not isinstance(params, dict):
-                results.append(
-                    _err("flexible_demand", f"'{where}' must be a mapping")
-                )
+                results.append(_err("flexible_demand", f"'{where}' must be a mapping"))
                 continue
             unknown = sorted(set(params) - _FLEX_RESOURCE_KEYS)
             if unknown:
@@ -597,7 +595,9 @@ def _check_flexible_demand_settings(settings: dict) -> List[ValidationResult]:
             frac = params.get("fraction_shiftable")
             if frac is None:
                 results.append(
-                    _err("flexible_demand", f"'{where}' is missing 'fraction_shiftable'")
+                    _err(
+                        "flexible_demand", f"'{where}' is missing 'fraction_shiftable'"
+                    )
                 )
             elif (
                 isinstance(frac, bool)
@@ -1146,6 +1146,7 @@ def _check_aggregation_base_regions(settings: dict, dm: Any) -> List[ValidationR
 # ──────────────────────────────────────────────────────────────────────────────
 # Phase 2 entry point
 # ──────────────────────────────────────────────────────────────────────────────
+
 
 def _check_flexible_demand_table(settings: dict, dm: Any) -> List[ValidationResult]:
     """ERROR if a configured flexible demand resource has no rows in the

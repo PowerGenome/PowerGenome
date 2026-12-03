@@ -539,8 +539,9 @@ def _load_flexible_demand_table(
     profiles = {}
     for resource in resources:
         rdf = flex.loc[
-            flex["resource"] == resource, ["region", "time_index", "load_mw"]
-            + (["weather_year"] if has_wy_col else [])
+            flex["resource"] == resource,
+            ["region", "time_index", "load_mw"]
+            + (["weather_year"] if has_wy_col else []),
         ]
         missing_regions = set(keep_regions) - set(rdf["region"].unique())
         missing_model_regions = sorted(

@@ -25,9 +25,7 @@ from sklearn import cluster, preprocessing
 from powergenome.co2_pipeline_cost import merge_co2_pipeline_costs
 from powergenome.database import get_data
 from powergenome.distributed_gen import get_distributed_gen_capacity
-from powergenome.external_data import (
-    add_resource_max_cap_spur,
-)
+from powergenome.external_data import add_resource_max_cap_spur
 from powergenome.financials import investment_cost_calculator
 from powergenome.fuels import fetch_fuel_prices, modify_fuel_prices
 from powergenome.GenX import (
