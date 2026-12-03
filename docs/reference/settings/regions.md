@@ -58,6 +58,28 @@ region_aggregations:
 - Base region names must match those in your generation/demand data tables
 - If `model_regions` contains a name NOT in `region_aggregations`, it's treated as a pass-through (1:1 mapping to a base region)
 
+### `zone_set`
+
+**Type**: String
+**Required**: No
+**Example**: `z90`
+
+Selects one set of base-region definitions from resource group metadata that holds
+several. When set, each resource group's metadata keeps only rows whose `zone_set`
+column equals this value. Metadata without a `zone_set` column is used unchanged.
+
+PowerGenome-data's existing hydro resource groups hold both ReEDS zone sets (`z134`
+and `z90`) in one file. Their region names do not overlap today, so the region
+filter already picks the right rows, but set `zone_set` so a future zone set that
+reuses a region name cannot add another zone set's capacity.
+
+```yaml
+zone_set: z90
+```
+
+This setting only filters resource group metadata. Filter data tables that carry a
+`zone_set` column, such as the plant-region map, with their own `filters`.
+
 ## Regional Capacity Reserves
 
 ### `regional_capacity_reserves`

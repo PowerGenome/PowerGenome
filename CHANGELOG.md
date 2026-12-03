@@ -7,6 +7,14 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- A `zone_set` setting filters resource group metadata to rows whose `zone_set`
+  column matches, so one metadata file can serve several region definitions
+  (e.g. ReEDS z134 and z90) even if they reuse region names. Metadata without
+  the column is unaffected, and new-build cluster caches are keyed by the zone
+  set only when it is set.
+
 ### Changed
 
 - Multi-period Macro cases now enforce the planned retirement requirements that

@@ -218,6 +218,9 @@ class Table:
         Path to dataset.
     df
         In-memory dataframe.
+    filters
+        Keep only rows whose column equals the given value, for each
+        ``{column: value}``. Filters on columns the dataset lacks are ignored.
 
     Attributes
     ----------
@@ -288,13 +291,18 @@ class Table:
     """
 
     def __init__(
-        self, path: Union[str, os.PathLike] = None, df: pd.DataFrame = None
+        self,
+        path: Union[str, os.PathLike] = None,
+        df: pd.DataFrame = None,
+        filters: Dict[str, Any] = None,
     ) -> None:
         self.path = path
-        self.df = df
+        self.filters = dict(filters or {})
         if df is not None:
             if any(not isinstance(x, str) for x in df.columns):
                 raise ValueError("Dataframe columns are not all strings")
+            df = self._filter_rows(df)
+        self.df = df
         self.format = None
         self._dataset = None
         self._columns = None
@@ -318,6 +326,13 @@ class Table:
                 self._columns = pd.read_csv(self.path, nrows=0).columns
         return list(self._columns)
 
+    def _filter_rows(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Apply :attr:`filters` on the columns ``df`` has."""
+        for column, value in self.filters.items():
+            if column in df.columns:
+                df = df.loc[df[column] == value].reset_index(drop=True)
+        return df
+
     def read(self, columns: Iterable = None, cache: bool = None) -> pd.DataFrame:
         """
         Read data from memory or from disk.
@@ -340,6 +355,11 @@ class Table:
         if cache is None:
             cache = columns is None
         read_columns = None if cache else columns
+        if read_columns is not None:
+            # Rows can only be filtered if their filter columns are read too.
+            read_columns = list(read_columns) + [
+                c for c in self.filters if c in self.columns and c not in read_columns
+            ]
         if self.format == "csv":
             if read_columns is None:
                 read_columns = self.columns
@@ -348,6 +368,7 @@ class Table:
             if read_columns is None:
                 read_columns = self.columns
             df = self._dataset.read(columns=list(read_columns)).to_pandas()
+        df = self._filter_rows(df)
         if cache:
             self.df = df
 
@@ -455,6 +476,12 @@ class ResourceGroup:
     path
         Directory relative to which the file paths `group.metadata` and `group.profiles`
         should be read.
+    profile_path
+        Folder(s) searched for `group.profiles` before `path`.
+    zone_set
+        If set and the metadata has a `zone_set` column, only rows with this
+        value are used. One metadata file can then hold several region
+        definitions (e.g. ReEDS zone sets) that reuse region names.
 
     Attributes
     ----------
@@ -484,6 +511,7 @@ class ResourceGroup:
         profiles: pd.DataFrame = None,
         path: str = ".",
         profile_path: Union[str, os.PathLike, List[Union[str, os.PathLike]]] = None,
+        zone_set: str = None,
     ) -> None:
         from powergenome.params import SETTINGS
 
@@ -526,7 +554,11 @@ class ResourceGroup:
             raise ValueError(
                 f"Group metadata missing required keys {missing}: {self.group}"
             )
-        self.metadata = Table(df=metadata, path=self.group.get("metadata"))
+        self.metadata = Table(
+            df=metadata,
+            path=self.group.get("metadata"),
+            filters={"zone_set": zone_set} if zone_set is not None else None,
+        )
         self.profiles = None
         if profiles is not None or self.group.get("profiles"):
             self.profiles = Table(df=profiles, path=self.group.get("profiles"))
@@ -536,6 +568,7 @@ class ResourceGroup:
         cls,
         path: Union[str, os.PathLike],
         profile_path: Union[str, os.PathLike, List[Union[str, os.PathLike]]] = None,
+        zone_set: str = None,
     ) -> "ResourceGroup":
         """
         Build from JSON file.
@@ -544,10 +577,19 @@ class ResourceGroup:
         ----------
         path
             Path to JSON file.
+        profile_path
+            Folder(s) searched for the profiles file.
+        zone_set
+            Metadata `zone_set` value to keep (see :class:`ResourceGroup`).
         """
         with open(path, mode="r") as fp:
             group = json.load(fp)
-        return cls(group, path=os.path.dirname(path), profile_path=profile_path)
+        return cls(
+            group,
+            path=os.path.dirname(path),
+            profile_path=profile_path,
+            zone_set=zone_set,
+        )
 
     def test_metadata(self) -> None:
         """
@@ -1074,6 +1116,7 @@ class ClusterBuilder:
         cls,
         paths: Iterable[Union[str, os.PathLike]],
         profile_path: Union[str, os.PathLike, List[Union[str, os.PathLike]]] = None,
+        zone_set: str = None,
     ) -> "ClusterBuilder":
         """
         Load resources from resource group JSON files.
@@ -1082,6 +1125,10 @@ class ClusterBuilder:
         ----------
         paths
             Paths to resource group JSON files.
+        profile_path
+            Folder(s) searched for profiles files.
+        zone_set
+            Metadata `zone_set` value to keep (see :class:`ResourceGroup`).
 
         Raises
         ------
@@ -1091,7 +1138,9 @@ class ClusterBuilder:
         paths = list(paths)
         if not paths:
             raise ValueError(f"No resource groups specified {paths}")
-        return cls([ResourceGroup.from_json(path, profile_path) for path in paths])
+        return cls(
+            [ResourceGroup.from_json(path, profile_path, zone_set) for path in paths]
+        )
 
     def find_groups(self, **kwargs: Any) -> List[ResourceGroup]:
         """
