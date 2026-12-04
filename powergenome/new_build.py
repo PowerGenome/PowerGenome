@@ -1320,6 +1320,9 @@ def add_renewables_clusters(
             "group",
             "cluster",
             "group_modifiers",
+            "max_clusters",
+            "max_lcoe",
+            "cap_multiplier",
         ]
         group_kwargs = dict(
             [(k, v) for k, v in _scenario.items() if k not in drop_keys]
@@ -1328,6 +1331,8 @@ def add_renewables_clusters(
             existing=False,
             **group_kwargs,
         )
+        metadata_path = profiles_path = None
+        profiles_hash = metadata_hash = None
         if resource_groups:
             profiles_path = resource_groups[0].group.get("profiles")
             metadata_path = resource_groups[0].group.get("metadata")
@@ -1456,7 +1461,7 @@ def add_renewables_clusters(
                 clusters = (
                     cluster_builder.get_clusters(
                         **_scenario,
-                        ipm_regions=regions,
+                        regions=regions,
                         existing=False,
                         utc_offset=settings.get("utc_offset", 0),
                         weather_year=settings.get("weather_year"),
