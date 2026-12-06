@@ -19,6 +19,12 @@ and this project adheres to Semantic Versioning.
 
 ### Fixed
 
+- `add_renewables_clusters` precluster path (`max_clusters`, `max_lcoe`, or
+  `precluster_renewables: true`) now passes `regions=` instead of the removed
+  `ipm_regions=` keyword to `ClusterBuilder.get_clusters`, excludes
+  `max_clusters`, `max_lcoe`, `cap_multiplier` from resource-group matching
+  when computing cache hashes, and avoids `UnboundLocalError` when no resource
+  group matches while caching is enabled.
 - Battery and HydroRes retirement floors were written to a
   `min_retired_capacity` column that Macro never reads for those asset types,
   so every storage retirement requirement was silently dropped. Macro's
