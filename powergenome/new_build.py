@@ -1315,6 +1315,9 @@ def add_renewables_clusters(
         # Get the data file paths and calculate their hashes
         drop_keys = [
             "min_capacity",
+            "max_clusters",
+            "max_lcoe",
+            "cap_multiplier",
             "filter",
             "bin",
             "group",
@@ -1328,6 +1331,10 @@ def add_renewables_clusters(
             existing=False,
             **group_kwargs,
         )
+        profiles_path = None
+        metadata_path = None
+        profiles_hash = None
+        metadata_hash = None
         if resource_groups:
             profiles_path = resource_groups[0].group.get("profiles")
             metadata_path = resource_groups[0].group.get("metadata")
@@ -1359,7 +1366,7 @@ def add_renewables_clusters(
         cache_folder = Path(
             settings["input_folder"] / "cluster_assignments" / sub_folder
         )
-        if cache_results:
+        if cache_results and resource_groups:
             add_row_to_csv(
                 cache_folder / "hash_map.csv",
                 headers=[
@@ -1455,8 +1462,10 @@ def add_renewables_clusters(
             else:
                 clusters = (
                     cluster_builder.get_clusters(
-                        **_scenario,
-                        ipm_regions=regions,
+                        **{
+                            k: v for k, v in _scenario.items() if k != "group_modifiers"
+                        },
+                        regions=regions,
                         existing=False,
                         utc_offset=settings.get("utc_offset", 0),
                         weather_year=settings.get("weather_year"),
