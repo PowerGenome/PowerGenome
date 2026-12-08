@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from powergenome.params import build_resource_clusters
-from powergenome.resource_clusters import ResourceGroup, Table
+from powergenome.resource_clusters import ResourceGroup, Table, ZoneSetTable
 
 
 @pytest.fixture
@@ -505,8 +505,32 @@ class TestZoneSetFilter:
 
         assert cluster("z1", ["A"]) == pytest.approx((10, 0.2))
         assert cluster("z2", ["A"]) == pytest.approx((30, 0.6))
-        # Without a zone set, both zone sets' rows for "A" are used.
-        assert cluster(None, ["A"]) == pytest.approx((40, 0.5))
+        # Several zone sets need a zone_set setting, and it must be one of them.
+        with pytest.raises(ValueError, match="holds zone sets \\['z1', 'z2'\\]"):
+            cluster(None, ["A"])
+        with pytest.raises(ValueError, match="zone_set 'z3' is not in"):
+            cluster("z3", ["A"])
+
+    def test_single_zone_set_needs_no_setting(self, tmp_path):
+        group = self.write_group(
+            tmp_path / "groups", "zone_set,region,capacity_mw,id\nz1,A,10,a1\n"
+        )
+        builder = build_resource_clusters(group_path=group)
+        assert builder.groups[0].metadata.read()["id"].tolist() == ["a1"]
+        builder = build_resource_clusters(group_path=group, zone_set="z2")
+        with pytest.raises(ValueError, match="zone_set 'z2' is not in"):
+            builder.groups[0].metadata.read()
+
+    @pytest.mark.parametrize("suffix", ["csv", "parquet"])
+    def test_partial_reads_check_zone_set(self, tmp_path, suffix):
+        df = pd.DataFrame({"zone_set": ["z1", "z2"], "id": ["a1", "a2"]})
+        path = tmp_path / f"meta.{suffix}"
+        df.to_csv(path, index=False) if suffix == "csv" else df.to_parquet(path)
+        with pytest.raises(ValueError, match="Set 'zone_set'"):
+            ZoneSetTable(path=path).read(columns=["id"])
+        assert ZoneSetTable(path=path, zone_set="z2").read(columns=["id"]).to_dict(
+            "list"
+        ) == {"id": ["a2"]}
 
     def test_metadata_without_zone_set_column_is_unfiltered(self, tmp_path):
         group = self.write_group(
@@ -600,9 +624,17 @@ class TestZoneSetFilter:
         assert run("z2") == pytest.approx(30)
         assert len(list(cache_folder.glob("*_cluster_data.parquet"))) == 2
 
-        # Unset zone set: key matches the pre-zone_set formula, so existing caches
-        # stay valid.
-        assert run(None) == pytest.approx(40)
+        # Unset zone set with several in the file is an error.
+        with pytest.raises(ValueError, match="Set 'zone_set'"):
+            run(None)
+
+        # Unset zone set with one in the file: the key matches the pre-zone_set
+        # formula, so existing caches stay valid.
+        (group / "meta.csv").write_text(
+            "zone_set,region,capacity_mw,cpa_id,interconnect_annuity\n"
+            "z1,A,10,a1,1000\n"
+        )
+        assert run(None) == pytest.approx(10)
         data_file_hash = (
             f"{calculate_file_hash(group / 'meta.csv')}_"
             f"{calculate_file_hash(group / 'profiles.parquet')}"

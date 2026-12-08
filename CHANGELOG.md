@@ -13,8 +13,10 @@ and this project adheres to Semantic Versioning.
   ReEDS `z134` or `z90`) that `model_regions` and `region_aggregations` use.
   Resource group metadata with a `zone_set` column keeps only that zone set's
   rows, so one file can hold several zone sets even if they reuse region names.
-  Metadata without the column is unaffected, and new-build cluster caches are
-  keyed by the zone set only when it is set.
+  Metadata that holds several zone sets now raises an error unless `zone_set` is
+  set, as does a `zone_set` the metadata lacks. Metadata with one zone set or no
+  `zone_set` column is unaffected, and new-build cluster caches are keyed by the
+  zone set only when it is set.
 
 ### Changed
 

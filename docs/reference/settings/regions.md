@@ -64,7 +64,7 @@ region_aggregations:
 ### `zone_set`
 
 **Type**: String
-**Required**: No
+**Required**: When resource group metadata holds more than one zone set
 **Default**: None
 **Example**: `z134`
 
@@ -85,17 +85,18 @@ both.
 
 How each kind of input uses the setting:
 
-- **Resource group metadata**: when `zone_set` is set, keeps only rows whose
-  `zone_set` column equals it. When it is not set, all rows are used and sites are
-  selected by region name alone. Metadata without a `zone_set` column is used as
-  is.
+- **Resource group metadata** with a `zone_set` column keeps only that zone
+  set's rows:
+    - Metadata with one zone set needs no setting.
+    - Metadata with several zone sets raises an error unless `zone_set` is set.
+    - A `zone_set` that is not in the metadata raises an error.
+    - Metadata without a `zone_set` column is used as is.
 - **Data tables** with a `zone_set` column, such as the plant-region map: not
   filtered by this setting. Filter them with their own `filters`.
 
-!!! tip
-    Set `zone_set` whenever your data holds more than one zone set. Today's ReEDS
-    zone sets do not reuse region names, so leaving it unset gives the same result,
-    but a future zone set that reuses a name would add its capacity to yours.
+!!! note
+    PowerGenome-data's existing hydro resource groups hold both `z134` and `z90`,
+    so settings that use them must set `zone_set`.
 
 ## Regional Capacity Reserves
 
