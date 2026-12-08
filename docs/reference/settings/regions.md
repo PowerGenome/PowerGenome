@@ -8,6 +8,9 @@ Regional settings define the geographic structure of your model—how base regio
     - **Base regions**: The fundamental geographic units from the ReEDS model (labeled `p1`, `p2`, `p3`, etc.)
     - **Aggregated regions**: Groups of multiple base regions combined together (e.g., `p1_2` combines `p1` and `p2`)
     - **Model regions**: The regions in your study - can be either single base regions OR aggregated regions
+    - **Zone sets**: Complete sets of base regions that divide up the same territory differently, such as the ReEDS `z134` and `z90` definitions. A `region` value names a base region within one zone set, and two zone sets may reuse the same name. See [`zone_set`](#zone_set).
+
+    Base regions, zone sets and model regions are input geography. They are unrelated to the numbered `Zone` columns in GenX outputs, which index model regions.
 
     The `region_aggregations` parameter defines how base regions map to model regions. While PowerGenome examples use ReEDS regions, you can adapt this structure to any geography (countries, provinces, utility territories, etc.) by providing appropriately structured data tables.
 
@@ -62,23 +65,37 @@ region_aggregations:
 
 **Type**: String
 **Required**: No
-**Example**: `z90`
+**Default**: None
+**Example**: `z134`
 
-Selects one set of base-region definitions from resource group metadata that holds
-several. When set, each resource group's metadata keeps only rows whose `zone_set`
-column equals this value. Metadata without a `zone_set` column is used unchanged.
-
-PowerGenome-data's existing hydro resource groups hold both ReEDS zone sets (`z134`
-and `z90`) in one file. Their region names do not overlap today, so the region
-filter already picks the right rows, but set `zone_set` so a future zone set that
-reuses a region name cannot add another zone set's capacity.
+Names the zone set that `model_regions` and `region_aggregations` use, such as a
+ReEDS zone set. A zone set is one complete set of base regions. The base region
+names in `region_aggregations` and in each data file's `region` column belong to
+this zone set.
 
 ```yaml
-zone_set: z90
+zone_set: z134
 ```
 
-This setting only filters resource group metadata. Filter data tables that carry a
-`zone_set` column, such as the plant-region map, with their own `filters`.
+One data file can hold several zone sets in a `zone_set` column, and the zone sets
+may reuse region names. PowerGenome-data's existing hydro resource groups, for
+example, hold both `z134` and `z90`. Setting `zone_set` keeps only that zone set's
+rows, so a region name shared by two zone sets selects one zone set's sites, not
+both.
+
+How each kind of input uses the setting:
+
+- **Resource group metadata**: when `zone_set` is set, keeps only rows whose
+  `zone_set` column equals it. When it is not set, all rows are used and sites are
+  selected by region name alone. Metadata without a `zone_set` column is used as
+  is.
+- **Data tables** with a `zone_set` column, such as the plant-region map: not
+  filtered by this setting. Filter them with their own `filters`.
+
+!!! tip
+    Set `zone_set` whenever your data holds more than one zone set. Today's ReEDS
+    zone sets do not reuse region names, so leaving it unset gives the same result,
+    but a future zone set that reuses a name would add its capacity to yours.
 
 ## Regional Capacity Reserves
 
