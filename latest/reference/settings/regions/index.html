@@ -1428,6 +1428,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#zone_set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zone_set
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2532,6 +2543,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#zone_set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zone_set
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2816,7 +2838,9 @@
 <li><strong>Base regions</strong>: The fundamental geographic units from the ReEDS model (labeled <code>p1</code>, <code>p2</code>, <code>p3</code>, etc.)</li>
 <li><strong>Aggregated regions</strong>: Groups of multiple base regions combined together (e.g., <code>p1_2</code> combines <code>p1</code> and <code>p2</code>)</li>
 <li><strong>Model regions</strong>: The regions in your study - can be either single base regions OR aggregated regions</li>
+<li><strong>Zone sets</strong>: Complete sets of base regions that divide up the same territory differently, such as the ReEDS <code>z134</code> and <code>z90</code> definitions. A <code>region</code> value names a base region within one zone set, and two zone sets may reuse the same name. See <a href="#zone_set"><code>zone_set</code></a>.</li>
 </ul>
+<p>Base regions, zone sets and model regions are input geography. They are unrelated to the numbered <code>Zone</code> columns in GenX outputs, which index model regions.</p>
 <p>The <code>region_aggregations</code> parameter defines how base regions map to model regions. While PowerGenome examples use ReEDS regions, you can adapt this structure to any geography (countries, provinces, utility territories, etc.) by providing appropriately structured data tables.</p>
 </div>
 <h2 id="core-regional-parameters">Core Regional Parameters<a class="headerlink" href="#core-regional-parameters" title="Permanent link">&para;</a></h2>
@@ -2854,18 +2878,52 @@
 <li>Base region names must match those in your generation/demand data tables</li>
 <li>If <code>model_regions</code> contains a name NOT in <code>region_aggregations</code>, it's treated as a pass-through (1:1 mapping to a base region)</li>
 </ul>
+<h3 id="zone_set"><code>zone_set</code><a class="headerlink" href="#zone_set" title="Permanent link">&para;</a></h3>
+<p><strong>Type</strong>: String
+<strong>Required</strong>: When resource group metadata holds more than one zone set
+<strong>Default</strong>: None
+<strong>Example</strong>: <code>z134</code></p>
+<p>Names the zone set that <code>model_regions</code> and <code>region_aggregations</code> use, such as a
+ReEDS zone set. A zone set is one complete set of base regions. The base region
+names in <code>region_aggregations</code> and in each data file's <code>region</code> column belong to
+this zone set.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">zone_set</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">z134</span>
+</code></pre></div>
+<p>One data file can hold several zone sets in a <code>zone_set</code> column, and the zone sets
+may reuse region names. PowerGenome-data's existing hydro resource groups, for
+example, hold both <code>z134</code> and <code>z90</code>. Setting <code>zone_set</code> keeps only that zone set's
+rows, so a region name shared by two zone sets selects one zone set's sites, not
+both.</p>
+<p>How each kind of input uses the setting:</p>
+<ul>
+<li><strong>Resource group metadata</strong> with a <code>zone_set</code> column keeps only that zone
+  set's rows:<ul>
+<li>Metadata with one zone set needs no setting.</li>
+<li>Metadata with several zone sets raises an error unless <code>zone_set</code> is set.</li>
+<li>A <code>zone_set</code> that is not in the metadata raises an error.</li>
+<li>Metadata without a <code>zone_set</code> column is used as is.</li>
+</ul>
+</li>
+<li><strong>Data tables</strong> with a <code>zone_set</code> column, such as the plant-region map: not
+  filtered by this setting. Filter them with their own <code>filters</code>.</li>
+</ul>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>PowerGenome-data's existing hydro resource groups hold both <code>z134</code> and <code>z90</code>,
+so settings that use them must set <code>zone_set</code>.</p>
+</div>
 <h2 id="regional-capacity-reserves">Regional Capacity Reserves<a class="headerlink" href="#regional-capacity-reserves" title="Permanent link">&para;</a></h2>
 <h3 id="regional_capacity_reserves"><code>regional_capacity_reserves</code><a class="headerlink" href="#regional_capacity_reserves" title="Permanent link">&para;</a></h3>
 <p><strong>Type</strong>: Nested dictionary
 <strong>Required</strong>: No
 <strong>Example</strong>: See below</p>
 <p>Defines capacity reserve requirements by zone. Top-level keys are <code>CapRes_&lt;num&gt;</code> tags, second level keys are model regions.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">regional_capacity_reserves</span><span class="p">:</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">CapRes_1</span><span class="p">:</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">CA_N</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.15</span><span class="w">  </span><span class="c1"># 15% reserve margin</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">    </span><span class="nt">CA_S</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.15</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span><span class="nt">CapRes_2</span><span class="p">:</span>
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">    </span><span class="nt">AZ</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.12</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">regional_capacity_reserves</span><span class="p">:</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">CapRes_1</span><span class="p">:</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="nt">CA_N</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.15</span><span class="w">  </span><span class="c1"># 15% reserve margin</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">    </span><span class="nt">CA_S</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.15</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span><span class="nt">CapRes_2</span><span class="p">:</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">    </span><span class="nt">AZ</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.12</span>
 </code></pre></div>
 <p>Configure resource contributions with <code>capacity_reserve_values</code>,
 <code>model_tag_values</code>, or <code>regional_tag_values</code>; see
@@ -2876,7 +2934,7 @@
 <strong>Default</strong>: 0.95
 <strong>Example</strong>: <code>0.95</code></p>
 <p>Derating factor for transmission imports used to meet capacity reserves. A value of 0.95 means transmission can only contribute 95% of its capacity toward reserve requirements.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">cap_res_network_derate_default</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.95</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nt">cap_res_network_derate_default</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.95</span>
 </code></pre></div>
 <h2 id="technology-specific-regional-settings">Technology-Specific Regional Settings<a class="headerlink" href="#technology-specific-regional-settings" title="Permanent link">&para;</a></h2>
 <h3 id="new_gen_not_available"><code>new_gen_not_available</code><a class="headerlink" href="#new_gen_not_available" title="Permanent link">&para;</a></h3>
@@ -2890,12 +2948,12 @@ region-scoped, so there is currently no supported way to exclude a new-build
 technology from a subset of regions. Renewable resource clusters are scoped by region
 through <code>renewables_clusters</code>.</p>
 </div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nt">new_gen_not_available</span><span class="p">:</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nt">AZ</span><span class="p">:</span>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">OffshoreWind_Class1</span><span class="w">  </span><span class="c1"># No offshore wind in AZ</span>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Geothermal_HydroFlash</span><span class="w">  </span><span class="c1"># No geothermal potential</span>
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">  </span><span class="nt">CA_N</span><span class="p">:</span>
-<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Coal_new</span><span class="w">  </span><span class="c1"># Coal banned in CA</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nt">new_gen_not_available</span><span class="p">:</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">AZ</span><span class="p">:</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">OffshoreWind_Class1</span><span class="w">  </span><span class="c1"># No offshore wind in AZ</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Geothermal_HydroFlash</span><span class="w">  </span><span class="c1"># No geothermal potential</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">  </span><span class="nt">CA_N</span><span class="p">:</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Coal_new</span><span class="w">  </span><span class="c1"># Coal banned in CA</span>
 </code></pre></div>
 <p>Technology names must match those in <code>new_resources</code>.</p>
 <h2 id="cost-multipliers">Cost Multipliers<a class="headerlink" href="#cost-multipliers" title="Permanent link">&para;</a></h2>
@@ -2904,10 +2962,10 @@ through <code>renewables_clusters</code>.</p>
 <strong>Required</strong>: No (only if <code>regional_cost_factor_table</code> doesn't contain all base regions)
 <strong>Example</strong>: See below</p>
 <p>Maps cost region names from the <code>regional_cost_factor_table</code> to model regions. Use this when your cost multiplier table uses different region names than your base/model regions.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nt">cost_multiplier_region_map</span><span class="p">:</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">CA_N_SPUR</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_N</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="nt">CA_S_SPUR</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_S</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">  </span><span class="nt">Southwest</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">AZ</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">NM</span><span class="p p-Indicator">]</span><span class="w">  </span><span class="c1"># One cost region covers multiple model regions</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="nt">cost_multiplier_region_map</span><span class="p">:</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span><span class="nt">CA_N_SPUR</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_N</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">  </span><span class="nt">CA_S_SPUR</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_S</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">  </span><span class="nt">Southwest</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">AZ</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">NM</span><span class="p p-Indicator">]</span><span class="w">  </span><span class="c1"># One cost region covers multiple model regions</span>
 </code></pre></div>
 <p><strong>When to use</strong>:</p>
 <ul>
@@ -2921,9 +2979,9 @@ through <code>renewables_clusters</code>.</p>
 <strong>Required</strong>: No
 <strong>Example</strong>: See below</p>
 <p>Maps technology names from the <code>regional_cost_factor_table</code> to user-defined technology names. Use this to apply cost multipliers from one technology to custom technologies created via <code>modified_new_resources</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="nt">cost_multiplier_technology_map</span><span class="p">:</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span><span class="nt">NaturalGas_2-on-1 Combined Cycle (F-Frame)</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">hydrogen_turbine</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">synthetic_fuel_turbine</span><span class="p p-Indicator">]</span><span class="w">  </span><span class="c1"># Multiple custom techs use NGCC costs</span>
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">  </span><span class="nt">LandbasedWind</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Biomass_Dedicated</span><span class="p p-Indicator">]</span><span class="w">  </span><span class="c1"># Use wind cost multipliers for biomass</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nt">cost_multiplier_technology_map</span><span class="p">:</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span><span class="nt">NaturalGas_2-on-1 Combined Cycle (F-Frame)</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">hydrogen_turbine</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">synthetic_fuel_turbine</span><span class="p p-Indicator">]</span><span class="w">  </span><span class="c1"># Multiple custom techs use NGCC costs</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">  </span><span class="nt">LandbasedWind</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Biomass_Dedicated</span><span class="p p-Indicator">]</span><span class="w">  </span><span class="c1"># Use wind cost multipliers for biomass</span>
 </code></pre></div>
 <p><strong>Common use cases</strong>:</p>
 <ul>
@@ -2938,7 +2996,7 @@ through <code>renewables_clusters</code>.</p>
 <strong>Default</strong>: 0
 <strong>Example</strong>: <code>-8</code></p>
 <p>Hour offset applied when shifting input time profiles to the model timezone.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nt">utc_offset</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">-8</span><span class="w">  </span><span class="c1"># Pacific Time (UTC-8)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nt">utc_offset</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">-8</span><span class="w">  </span><span class="c1"># Pacific Time (UTC-8)</span>
 </code></pre></div>
 <p>US time zones:</p>
 <ul>
@@ -2957,10 +3015,10 @@ through <code>renewables_clusters</code>.</p>
 <p>This parameter is only needed for the legacy AEO fuel workflow. In the simplified workflow (recommended), provide fuel prices for all base regions directly in your fuel price table instead.</p>
 </div>
 <p>Maps EIA Annual Energy Outlook (AEO) fuel price regions to model regions when using the legacy AEO data workflow.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nt">fuel_region_map</span><span class="p">:</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span><span class="nt">pacific</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_N</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CA_S</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span><span class="nt">mountain</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">AZ</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">NM</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="w">  </span><span class="nt">west_south_central</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">TX</span><span class="p p-Indicator">]</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nt">fuel_region_map</span><span class="p">:</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="nt">pacific</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_N</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CA_S</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">  </span><span class="nt">mountain</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">AZ</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">NM</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">  </span><span class="nt">west_south_central</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">TX</span><span class="p p-Indicator">]</span>
 </code></pre></div>
 <p>Common AEO region names:</p>
 <ul>
@@ -2973,33 +3031,33 @@ through <code>renewables_clusters</code>.</p>
 <p>See <a href="../fuels/">Fuel Settings</a> for details on the simplified vs. legacy fuel workflows.</p>
 <h2 id="example-configuration">Example Configuration<a class="headerlink" href="#example-configuration" title="Permanent link">&para;</a></h2>
 <p>Complete regional settings for a California + Southwest model:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="c1"># Base model regions</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="nt">model_regions</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_N</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CA_S</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">AZ</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">NM</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="c1"># Aggregate IPM regions</span>
-<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="nt">region_aggregations</span><span class="p">:</span>
-<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="w">  </span><span class="nt">CA_N</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_IID</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CA_LADWP</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CA_BANC</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="w">  </span><span class="nt">CA_S</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_SCE</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CA_SDGE</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>
-<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="c1"># Regional capacity reserves</span>
-<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="nt">regional_capacity_reserves</span><span class="p">:</span>
-<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="w">  </span><span class="nt">CapRes_1</span><span class="p">:</span>
-<a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a><span class="w">    </span><span class="nt">CA_N</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.15</span>
-<a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a><span class="w">    </span><span class="nt">CA_S</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.15</span>
-<a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a><span class="w">    </span><span class="nt">AZ</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.12</span>
-<a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a><span class="w">    </span><span class="nt">NM</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.12</span>
-<a id="__codelineno-9-16" name="__codelineno-9-16" href="#__codelineno-9-16"></a>
-<a id="__codelineno-9-17" name="__codelineno-9-17" href="#__codelineno-9-17"></a><span class="nt">cap_res_network_derate_default</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.95</span>
-<a id="__codelineno-9-18" name="__codelineno-9-18" href="#__codelineno-9-18"></a>
-<a id="__codelineno-9-19" name="__codelineno-9-19" href="#__codelineno-9-19"></a><span class="c1"># Legacy — only validated, not applied</span>
-<a id="__codelineno-9-20" name="__codelineno-9-20" href="#__codelineno-9-20"></a><span class="nt">new_gen_not_available</span><span class="p">:</span>
-<a id="__codelineno-9-21" name="__codelineno-9-21" href="#__codelineno-9-21"></a><span class="w">  </span><span class="nt">CA_N</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Coal_new</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">OffshoreWind</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-9-22" name="__codelineno-9-22" href="#__codelineno-9-22"></a><span class="w">  </span><span class="nt">CA_S</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Coal_new</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-9-23" name="__codelineno-9-23" href="#__codelineno-9-23"></a><span class="w">  </span><span class="nt">AZ</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">OffshoreWind</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">Geothermal</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-9-24" name="__codelineno-9-24" href="#__codelineno-9-24"></a><span class="w">  </span><span class="nt">NM</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">OffshoreWind</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">Geothermal</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-9-25" name="__codelineno-9-25" href="#__codelineno-9-25"></a>
-<a id="__codelineno-9-26" name="__codelineno-9-26" href="#__codelineno-9-26"></a><span class="c1"># Timezone</span>
-<a id="__codelineno-9-27" name="__codelineno-9-27" href="#__codelineno-9-27"></a><span class="nt">utc_offset</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">-8</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="c1"># Base model regions</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="nt">model_regions</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_N</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CA_S</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">AZ</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">NM</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="c1"># Aggregate IPM regions</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="nt">region_aggregations</span><span class="p">:</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="w">  </span><span class="nt">CA_N</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_IID</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CA_LADWP</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CA_BANC</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="w">  </span><span class="nt">CA_S</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">CA_SCE</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CA_SDGE</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a><span class="c1"># Regional capacity reserves</span>
+<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a><span class="nt">regional_capacity_reserves</span><span class="p">:</span>
+<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a><span class="w">  </span><span class="nt">CapRes_1</span><span class="p">:</span>
+<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a><span class="w">    </span><span class="nt">CA_N</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.15</span>
+<a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a><span class="w">    </span><span class="nt">CA_S</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.15</span>
+<a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a><span class="w">    </span><span class="nt">AZ</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.12</span>
+<a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a><span class="w">    </span><span class="nt">NM</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.12</span>
+<a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a>
+<a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a><span class="nt">cap_res_network_derate_default</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.95</span>
+<a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a>
+<a id="__codelineno-10-19" name="__codelineno-10-19" href="#__codelineno-10-19"></a><span class="c1"># Legacy — only validated, not applied</span>
+<a id="__codelineno-10-20" name="__codelineno-10-20" href="#__codelineno-10-20"></a><span class="nt">new_gen_not_available</span><span class="p">:</span>
+<a id="__codelineno-10-21" name="__codelineno-10-21" href="#__codelineno-10-21"></a><span class="w">  </span><span class="nt">CA_N</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Coal_new</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">OffshoreWind</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-10-22" name="__codelineno-10-22" href="#__codelineno-10-22"></a><span class="w">  </span><span class="nt">CA_S</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Coal_new</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-10-23" name="__codelineno-10-23" href="#__codelineno-10-23"></a><span class="w">  </span><span class="nt">AZ</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">OffshoreWind</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">Geothermal</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-10-24" name="__codelineno-10-24" href="#__codelineno-10-24"></a><span class="w">  </span><span class="nt">NM</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">OffshoreWind</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">Geothermal</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-10-25" name="__codelineno-10-25" href="#__codelineno-10-25"></a>
+<a id="__codelineno-10-26" name="__codelineno-10-26" href="#__codelineno-10-26"></a><span class="c1"># Timezone</span>
+<a id="__codelineno-10-27" name="__codelineno-10-27" href="#__codelineno-10-27"></a><span class="nt">utc_offset</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">-8</span>
 </code></pre></div>
 <h2 id="related-settings">Related Settings<a class="headerlink" href="#related-settings" title="Permanent link">&para;</a></h2>
 <ul>
