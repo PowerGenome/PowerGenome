@@ -65,6 +65,7 @@ from powergenome.util import (
     snake_case_str,
     sort_nested_dict,
 )
+from powergenome.variable_resources import get_registry
 
 logger = logging.getLogger(__name__)
 
@@ -2422,8 +2423,9 @@ class GeneratorClusters:
                 return None, "Empty or absent cluster profile"
             return profile, None
 
+        registry = get_registry(self.settings)
         for i, row in enumerate(self.results.itertuples()):
-            params = map_eia_technology(row.technology)
+            params = map_eia_technology(row.technology, registry=registry)
             if not params:
                 continue
             params.update({"existing": True})

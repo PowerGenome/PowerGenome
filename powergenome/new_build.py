@@ -35,6 +35,7 @@ from powergenome.util import (
     reverse_dict_of_lists,
     snake_case_col,
 )
+from powergenome.variable_resources import get_registry, split_new_build_name
 
 idx = pd.IndexSlice
 logger = logging.getLogger(__name__)
@@ -974,11 +975,9 @@ def build_new_resources(
         else:
             # Create a temporary DataFrame with the structure auto_create_technology_map expects
             temp_df = pd.DataFrame(
-                {
-                    "technology": new_gen_df["technology"].str.split("_").str[0],
-                    "tech_detail": new_gen_df["technology"].str.split("_").str[1],
-                    "cost_case": new_gen_df["technology"].str.split("_").str[2],
-                }
+                [split_new_build_name(x) for x in new_gen_df["technology"]],
+                columns=["technology", "tech_detail", "cost_case"],
+                index=new_gen_df.index,
             )
             rev_mult_tech_map = auto_create_technology_map(
                 temp_df,
@@ -1243,8 +1242,10 @@ def add_renewables_clusters(
         raise ValueError(
             f"Resource technologies are not unique: {df['technology'].to_list()}"
         )
+    registry = get_registry(settings)
     resource_map = {
-        x: map_technologies(x.split("_")[0], x.split("_")[1]) for x in df["technology"]
+        x: map_technologies(*split_new_build_name(x)[:2], registry=registry)
+        for x in df["technology"]
     }
     mask = df["technology"].isin(
         [tech for tech, match in resource_map.items() if match]

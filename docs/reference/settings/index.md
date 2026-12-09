@@ -53,6 +53,14 @@ Settings are grouped by functional area:
 
     Parameters: `new_resources`, `resource_modifiers`, `modified_new_resources`, etc.
 
+- :material-weather-sunny: **[Variable Resources](variable-resources.md)**
+
+    ---
+
+    Registry linking technology names to variable resource profiles and resource groups.
+
+    Parameters: `variable_resources`
+
 - :material-gas-station: **[Fuels](fuels.md)**
 
     ---
