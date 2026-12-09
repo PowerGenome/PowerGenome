@@ -7,6 +7,17 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- A `zone_set` setting names the zone set (complete set of base regions, such as
+  ReEDS `z134` or `z90`) that `model_regions` and `region_aggregations` use.
+  Resource group metadata with a `zone_set` column keeps only that zone set's
+  rows, so one file can hold several zone sets even if they reuse region names.
+  Metadata that holds several zone sets now raises an error unless `zone_set` is
+  set, as does a `zone_set` the metadata lacks. Metadata with one zone set or no
+  `zone_set` column is unaffected, and new-build cluster caches are keyed by the
+  zone set only when it is set.
+
 ### Changed
 
 - Multi-period Macro cases now enforce the planned retirement requirements that

@@ -1235,7 +1235,9 @@ def add_renewables_clusters(
     """
     if not cluster_builder:
         cluster_builder = build_resource_clusters(
-            settings.get("RESOURCE_GROUPS"), settings.get("RESOURCE_GROUP_PROFILES")
+            settings.get("RESOURCE_GROUPS"),
+            settings.get("RESOURCE_GROUP_PROFILES"),
+            settings.get("zone_set"),
         )
     if not df["technology"].is_unique:
         raise ValueError(
@@ -1343,8 +1345,13 @@ def add_renewables_clusters(
         else:
             data_file_hash = "no_data"
 
+        # A zone set changes which metadata rows a region name selects. Leave it out
+        # of the key when unset so existing caches stay valid.
+        zone_set_suffix = (
+            f"_zone_set{settings['zone_set']}" if settings.get("zone_set") else ""
+        )
         unique_hash = hash_string_sha256(
-            f"{region}_{technology}_{detail_suffix}_UTC{settings.get('utc_offset', 0)}_weather_year{settings.get('weather_year','all')}_file_{data_file_hash}"
+            f"{region}_{technology}_{detail_suffix}_UTC{settings.get('utc_offset', 0)}_weather_year{settings.get('weather_year','all')}_file_{data_file_hash}{zone_set_suffix}"
         )
         cache_cluster_fn = unique_hash + "_cluster_data.parquet"
         cache_site_assn_fn = unique_hash + "_site_assn.parquet"
@@ -1372,7 +1379,7 @@ def add_renewables_clusters(
                     "profiles_sha256",
                 ],
                 new_row=[
-                    f"{region}_{technology}_{detail_suffix}_UTC{settings.get('utc_offset', 0)}_file_{data_file_hash}",
+                    f"{region}_{technology}_{detail_suffix}_UTC{settings.get('utc_offset', 0)}_file_{data_file_hash}{zone_set_suffix}",
                     unique_hash,
                     str(metadata_path),
                     str(profiles_path),
