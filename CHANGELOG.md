@@ -44,7 +44,6 @@ and this project adheres to Semantic Versioning.
   with "DataManager not initialized" when resource group interconnection costs
   are converted to `target_usd_year`. Worker processes now rebuild the
   DataManager from the parent process configuration.
-
 - Battery and HydroRes retirement floors were written to a
   `min_retired_capacity` column that Macro never reads for those asset types,
   so every storage retirement requirement was silently dropped. Macro's
