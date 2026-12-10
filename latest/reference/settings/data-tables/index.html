@@ -3028,6 +3028,9 @@ Unlike <code>data_location</code>, relative paths resolve from the process worki
 <p>This is the published Texas example's path when running from the examples root,
 as in <a href="../../../tutorials/getting-started/">Getting Started</a>. Use your own group
 directory for another study.</p>
+<p>Interconnection costs in the group metadata are converted to <code>target_usd_year</code> from
+each row's <code>dollar_year</code> column, or from <code>resource_group_dollar_year</code> when the column is
+absent; see <a href="../new-build/#resource_group_dollar_year">new-build settings</a>.</p>
 <h3 id="resource_group_profiles"><code>RESOURCE_GROUP_PROFILES</code><a class="headerlink" href="#resource_group_profiles" title="Permanent link">&para;</a></h3>
 <p><strong>Type</strong>: directory path or list of directory paths; optional override.</p>
 <p>Profile filenames come from the group definitions; they are not required to

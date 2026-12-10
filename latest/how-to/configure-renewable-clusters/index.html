@@ -2936,13 +2936,23 @@ example, <code>CPA_ID</code> becomes <code>cpa_id</code>.</p>
 </tr>
 <tr>
 <td>Interconnection costs, if supplied</td>
-<td><code>interconnect_capex_mw</code> in $/MW or <code>interconnect_annuity</code> in $/MW-year</td>
+<td><code>interconnect_capex_mw</code> in $/MW or <code>interconnect_annuity</code> in $/MW-year, converted to <code>target_usd_year</code></td>
+</tr>
+<tr>
+<td><code>dollar_year</code>, if costs use more than one vintage</td>
+<td>Dollar year of each row's costs; otherwise set <code>resource_group_dollar_year</code></td>
 </tr>
 </tbody>
 </table>
 <p>Other feature units come from your dataset. Do not treat <code>capacity_factor</code> as an
 alias for <code>cf</code>, or assume county and coordinate columns exist. Check data
 coverage and cost definitions before changing regional aggregations.</p>
+<p>Interconnection costs are converted to <code>target_usd_year</code> before sites are filtered,
+binned, or clustered, so <code>interconnect_annuity</code> thresholds you write in <code>filter</code>/<code>bin</code>
+should be in target-year dollars. Add a <code>dollar_year</code> column when rows use different
+vintages, or set <code>resource_group_dollar_year</code> in settings when the file is all one
+vintage. Without either, PowerGenome leaves the costs as given and logs a warning; see
+<a href="../../reference/settings/new-build/#resource_group_dollar_year">new-build settings</a>.</p>
 <h3 id="generation-profiles">Generation Profiles<a class="headerlink" href="#generation-profiles" title="Permanent link">&para;</a></h3>
 <p>Use CSV or Parquet with tidy columns <code>site_id</code>, <code>time_index</code>, <code>value</code>, and
 optionally <code>weather_year</code>. Values are generation per unit of capacity. IDs match

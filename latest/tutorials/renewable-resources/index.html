@@ -2545,7 +2545,9 @@ relative to the parent of <code>settings_wind/</code>, <code>example_systems/TX-
 <p>The metadata's <code>cpa_id</code> identifies candidate sites, <code>region</code> identifies location,
 <code>capacity_mw</code> is available MW, <code>cf</code> is a fractional capacity factor, and <code>lcoe</code>
 is the input cost-screening feature. <code>interconnect_annuity</code> and
-<code>interconnect_capex_mw</code> supply site-specific interconnection costs.</p>
+<code>interconnect_capex_mw</code> supply site-specific interconnection costs, which
+PowerGenome converts to <code>target_usd_year</code> using each row's <code>dollar_year</code> column or
+the optional <code>resource_group_dollar_year</code> setting.</p>
 <p>The profiles are tidy <code>site_id,time_index,value,weather_year</code> rows. The site map
 connects metadata <code>cpa_id</code> to <code>profile_id</code>; it lives alongside the profiles in
 <code>resource_profiles/</code>. The example has 240 synthetic time steps for weather year
