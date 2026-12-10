@@ -2538,7 +2538,8 @@
 <li><code>region</code>: Base region name, or a model region that is not aggregated</li>
 <li><code>time_index</code>: Hour index</li>
 <li><code>load_mw</code>: Demand in MW</li>
-<li><code>year</code>: Planning year</li>
+<li><code>year</code>: Planning year. A <code>model_year</code> missing from the table is interpolated
+  from the years before and after it (see <strong>Multi-Period Coverage</strong> below).</li>
 </ul>
 <p><strong>Optional columns</strong>:</p>
 <ul>
@@ -2559,7 +2560,8 @@
 </code></pre></div>
 <div class="admonition important">
 <p class="admonition-title">Multi-Period Coverage</p>
-<p>The <code>demand_table</code> should contain hourly demand projections for <strong>all future modeling periods</strong>. For example, if your model runs from 2030 to 2050 in 5-year increments, the table should include demand data for 2030, 2035, 2040, 2045, and 2050.</p>
+<p>The <code>demand_table</code> must cover the range of modeling periods: it needs a year at or before the first planning year and a year at or after the last one. Planning years that are not in the table are interpolated. For example, a table with demand for 2030, 2040, and 2050 covers a model that runs from 2030 to 2050 in 5-year increments.</p>
+<p>When the table has no rows for a <code>model_year</code> that falls between two of its years, PowerGenome interpolates demand linearly, hour by hour, between the nearest earlier and later years. For 2035 from 2030 and 2040, each hour's demand is the average of that hour in 2030 and 2040; for 2032 it is 80% of the 2030 value plus 20% of the 2040 value. Both years must contain non-null demand for the same regions and hours for each weather year used. If the two years cover different weather years, set <code>weather_year</code> to one or more years present in both demand years and in the other hourly inputs. Otherwise, PowerGenome raises an error rather than dropping hours from demand alone. A <code>model_year</code> before the first or after the last year in the table also raises an error.</p>
 </div>
 <h3 id="demand-scenarios">Demand Scenarios<a class="headerlink" href="#demand-scenarios" title="Permanent link">&para;</a></h3>
 <p>Use the <code>scenario</code> column to manage different demand futures:</p>
@@ -2600,7 +2602,13 @@
 </ul>
 <p><strong>Optional columns</strong>:</p>
 <ul>
-<li><code>year</code>: When present, rows are filtered to the current <code>model_year</code></li>
+<li><code>year</code>: When present, rows are filtered to the current <code>model_year</code>. A
+  <code>model_year</code> between two years in the table uses the rows of both years, with
+  <code>load_mw</code> scaled by linear interpolation weights (for 2035 from 2030 and 2040,
+  half of each). Because supplemental rows are added together, the two years can
+  list different regions or hours: a row missing from one year counts as zero in
+  that year. A <code>model_year</code> before the table's first year adds no supplemental
+  demand, and one after its last year adds none and logs a warning.</li>
 <li><code>scenario</code>: Scenario identifier; when present, exactly one scenario must remain after
   loading. If multiple scenarios are found and none has been selected, PowerGenome raises
   a descriptive error listing the available scenario names and showing how to select one

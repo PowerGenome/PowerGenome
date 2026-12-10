@@ -2692,7 +2692,7 @@
 <tbody>
 <tr>
 <td><code>year</code></td>
-<td>Planning year; when present, rows are filtered to the current <code>model_year</code></td>
+<td>Planning year; when present, rows are filtered to the current <code>model_year</code>. A <code>model_year</code> between two years in the table is interpolated from both years' rows</td>
 </tr>
 <tr>
 <td><code>scenario</code></td>
@@ -2786,7 +2786,11 @@ last applies only to hour 3 of 2013.</p>
 <p>When the supplemental table includes <code>weather_year</code> and the load weather
 years are known from settings or the data, every weather year must be
 covered by a specific-year row or an <code>all</code> row. Otherwise PowerGenome raises
-an error. No coverage check runs when the column is absent.</p>
+an error. When an explicit <code>weather_year</code> setting is used to interpolate base
+demand, supplemental rows for valid years outside that selection are ignored.
+For an exact planning year, a supplemental row targeting a weather year
+absent from the load still raises an error. No coverage check runs when the
+column is absent.</p>
 </div>
 <div class="admonition tip">
 <p class="admonition-title">How supplemental demand is added</p>
@@ -2826,7 +2830,9 @@ weather years are not supported; omit the column or use <code>all</code>.</p>
 <p>PowerGenome will:</p>
 <ol>
 <li>Load rows where <code>scenario = "high_data_center"</code></li>
-<li>Filter to the current <code>model_year</code> (because the <code>year</code> column is present)</li>
+<li>Filter to the current <code>model_year</code> (because the <code>year</code> column is present). If
+   the table has no rows for that year but has years before and after it, the rows
+   of both years are used, scaled by linear interpolation weights</li>
 <li>Add the <code>load_mw</code> values to every hour in every matching region</li>
 </ol>
 <hr />
