@@ -141,6 +141,7 @@ class DataManager:
         # Create in-memory DuckDB connection
         self.connection = duckdb.connect(database=":memory:")
         self.settings = self._convert_settings_to_dict(settings)
+        self._init_data_location = data_location
         if data_location:
             locations = (
                 data_location if isinstance(data_location, list) else [data_location]
@@ -942,6 +943,27 @@ class DataManager:
         except Exception as e:
             logger.warning(f"Error removing table {table_name}: {e}")
 
+    def get_config(self) -> Optional[Dict[str, Any]]:
+        """Return the arguments needed to rebuild this DataManager in another process.
+
+        The DuckDB connection cannot be pickled, so worker processes (e.g. joblib
+        workers) start without an initialized DataManager. Pass this picklable
+        config to the worker and call :func:`ensure_data_manager` there.
+
+        Returns
+        -------
+        Optional[Dict[str, Any]]
+            Dictionary with ``settings``, ``data_location`` and ``lazy_loading``
+            keys, or ``None`` if the DataManager is not initialized.
+        """
+        if self.connection is None:
+            return None
+        return {
+            "settings": self.settings,
+            "data_location": getattr(self, "_init_data_location", None),
+            "lazy_loading": self.lazy_loading,
+        }
+
     def close(self):
         """Close the database connection."""
         if self.connection:
@@ -1146,6 +1168,40 @@ def table_info(table_name: str) -> pd.DataFrame:
 def execute_query(query: str) -> pd.DataFrame:
     """Execute a custom SQL query on the in-memory database."""
     return _data_manager.execute_query(query)
+
+
+def get_data_manager_config() -> Optional[Dict[str, Any]]:
+    """Return a picklable config for rebuilding the global DataManager elsewhere.
+
+    See :meth:`DataManager.get_config`.
+    """
+    return _data_manager.get_config()
+
+
+def ensure_data_manager(config: Optional[Dict[str, Any]]) -> None:
+    """Initialize the global DataManager from ``config`` if it isn't already.
+
+    Intended for worker processes, which do not share the parent's DataManager.
+    The DataManager is (re)initialized when it has no connection or when its
+    current config differs from ``config`` (reused workers may hold a DataManager
+    from an earlier scenario). Does nothing when ``config`` is ``None``.
+
+    Parameters
+    ----------
+    config : Optional[Dict[str, Any]]
+        Output of :func:`get_data_manager_config` from the parent process.
+    """
+    if config is None:
+        return
+    try:
+        if _data_manager.get_config() == config:
+            return
+    except (TypeError, ValueError):
+        # Settings with values that can't be compared (e.g. arrays): rebuild.
+        pass
+    _data_manager.initialize(
+        config["settings"], config["data_location"], config["lazy_loading"]
+    )
 
 
 def update_data_manager(updated_settings: Dict[str, Any] = None):

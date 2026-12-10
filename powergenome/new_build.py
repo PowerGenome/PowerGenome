@@ -7,7 +7,7 @@ import copy
 import logging
 import operator
 from pathlib import Path
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import pandas as pd
 from joblib import Parallel, delayed
@@ -17,7 +17,7 @@ from powergenome.cluster.renewables import (
     calc_cluster_values,
     modify_renewable_group,
 )
-from powergenome.database import get_data
+from powergenome.database import ensure_data_manager, get_data, get_data_manager_config
 from powergenome.financials import (
     adjust_interconnect_dollar_year,
     investment_cost_calculator,
@@ -1016,6 +1016,9 @@ def build_new_resources(
         logger.info(
             f"Adding renewable resource clusters using {clustering_jobs} parallel jobs."
         )
+        # Worker processes don't share this process's DataManager (its DuckDB
+        # connection can't be pickled), so send them the config to rebuild it.
+        data_manager_config = get_data_manager_config()
         df_list = Parallel(n_jobs=clustering_jobs)(
             delayed(parallel_region_renewables)(
                 parallel_settings,
@@ -1027,6 +1030,7 @@ def build_new_resources(
                 worker_cluster_builder,
                 cache_results=cache_results,
                 use_cache=use_cache,
+                data_manager_config=data_manager_config,
             )
             for region in regions
         )
@@ -1061,6 +1065,7 @@ def parallel_region_renewables(
     cluster_builder: ClusterBuilder = None,
     cache_results: bool = False,
     use_cache: bool = False,
+    data_manager_config: Optional[Dict[str, Any]] = None,
 ) -> pd.DataFrame:
     """Wrapper function to run regional capex and add renewable clusters in parallel
 
@@ -1084,6 +1089,9 @@ def parallel_region_renewables(
         Whether to cache renewable clustering results. Default is False.
     use_cache : bool
         Whether to use cached renewable clustering results. Default is False.
+    data_manager_config : Optional[Dict[str, Any]]
+        Output of ``get_data_manager_config()`` from the parent process. Used to
+        initialize the DataManager when this runs in a worker process. Default is None.
 
     Returns
     -------
@@ -1091,6 +1099,7 @@ def parallel_region_renewables(
         New-build resources in a single region. Includes the regionally corrected cost
         and renewable resource clusters as specified by the user.
     """
+    ensure_data_manager(data_manager_config)
     _df = new_gen_df.copy()
     _df["region"] = region
     _df = regional_capex_multiplier(
