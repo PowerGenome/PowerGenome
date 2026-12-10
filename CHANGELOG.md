@@ -9,6 +9,93 @@ and this project adheres to Semantic Versioning.
 
 ### Added
 
+- A `zone_set` setting names the zone set (complete set of base regions, such as
+  ReEDS `z134` or `z90`) that `model_regions` and `region_aggregations` use.
+  Resource group metadata with a `zone_set` column keeps only that zone set's
+  rows, so one file can hold several zone sets even if they reuse region names.
+  Metadata that holds several zone sets now raises an error unless `zone_set` is
+  set, as does a `zone_set` the metadata lacks. Metadata with one zone set or no
+  `zone_set` column is unaffected, and new-build cluster caches are keyed by the
+  zone set only when it is set.
+
+### Changed
+
+- Multi-period Macro cases now enforce the planned retirement requirements that
+  GenX enforces, so their objectives increase. For the TX-3-zone example the
+  objective rises about 20% (2.021e10 to 2.432e10) because the previous output
+  let capacity dispatch that GenX requires to be retired. The Macro writer now
+  agrees with the GenX→Macro converted case to 0.0002% with no manual
+  re-encoding of either side. Anyone comparing against saved Macro results from
+  an earlier version should expect higher objectives.
+
+### Fixed
+
+- Battery and HydroRes retirement floors were written to a
+  `min_retired_capacity` column that Macro never reads for those asset types,
+  so every storage retirement requirement was silently dropped. Macro's
+  `Battery` and `HydroRes` parsers resolve the storage vertex and their edges
+  through `storage_<key>` / `discharge_<key>` and have no bare-key fallback
+  (unlike `ThermalPower`, `VRE` and `MustRun`, which do). These assets now
+  write `discharge_min_retired_capacity` from `Min_Retired_Cap_MW` and
+  `storage_min_retired_capacity` from `Min_Retired_Energy_Cap_MW`. In the
+  TX-3-zone case this restores a 5423.2 MW battery retirement floor that the
+  solved model had been ignoring entirely.
+- Multi-period thermal retirement floors were capped at the resource's
+  `Existing_Cap_MW`. That cap suits GenX, where the column is the capacity left
+  at the end of the stage, but Macro's floor is cumulative against the capacity
+  carried forward from the first period, so the cap relaxed the requirement by
+  exactly the amount already retired. `min_retired_capacity` is now written
+  unchanged, which makes Macro's accumulated track equal the cumulative
+  retirement through each period. Three TX-3-zone gas units had been
+  under-retired (3380→2396, 397→46.2, 1105→0 MW).
+- MustRun assets omitted variable O&M, so Macro defaulted it to zero and
+  must-run plants generated for free. `variable_om_cost` is now written from
+  `Var_OM_Cost_per_MWh`, closing a $186,864 difference over two periods in the
+  TX-3-zone case.
+- Multi-stage Macro transmission limits now cap reinforcement per stage and
+  total capacity separately, so additions can carry forward and accumulate.
+  Limits below installed capacity disable new reinforcement instead of making
+  the case infeasible. `--no-multi-period` retains the previous total-capacity
+  rule for each stage without dropping any planning years.
+- Run-of-river hydro no longer exports an energy retirement floor for its
+  non-retirable storage component.
+- Macro battery financing now uses component-specific keys for WACC, capital
+  recovery period, and lifetime instead of falling back to Macro defaults.
+- Macro now derives each stage's length from its own planning years instead of
+  repeating the last period's length when stages have different durations.
+- Resource-group discovery no longer treats a dataset bundle's `manifest.json`
+  as a resource-group definition. `build_resource_clusters` skips files named
+  `manifest.json` (case-insensitive, at any depth) under `RESOURCE_GROUPS`, so
+  the PowerGenome-data bundle manifest can remain in the resource-group folder.
+  Invalid resource-group definitions still raise a validation error.
+
+### Performance
+
+- `GeneratorClusters._assign_existing_profiles` now computes each resource group's
+  profile once per base-region set instead of once per existing cluster. Existing
+  generators are clustered within each region/technology, so every cluster of the same
+  group previously re-scanned the profile source for coverage and re-read the full set
+  of site profiles. The redundant work scaled with `num_clusters` (and with the number
+  of individual units when a technology uses `num_clusters: ~`).
+
+## [0.10.1] - 2026-11-17
+
+### Fixed
+
+- `load_settings` now expands a leading `~` to the user home directory for
+  `data_location`, `input_folder`, `RESOURCE_GROUPS`, `RESOURCE_GROUP_PROFILES`,
+  `EFS_DATA`, and `DISTRIBUTED_GEN_DATA`. Previously a path such as
+  `data_location: ~/PowerGenome-data/data` was treated as relative and resolved
+  inside the settings folder. `load_settings` also expands `~` in the settings
+  path itself, and `run_powergenome` expands `~` in `-sf/--settings_file` and
+  `-rf/--results_folder`, so the same path works in shells that leave `~`
+  unexpanded (quoted arguments on macOS/Linux, native commands in Windows
+  shells).
+
+## [0.10.0] - 2026-11-16
+
+### Added
+
 - New `download_zenodo_data` command and `powergenome.zenodo` helper module for
   downloading PowerGenome data records from Zenodo. Identifiers may be a record
   ID, a DOI (including concept DOIs, which resolve to the latest version), a

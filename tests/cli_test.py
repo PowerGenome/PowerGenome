@@ -348,6 +348,64 @@ class TestResolveOutputFormats:
 class TestMainFunction:
     """Test the main function execution flow."""
 
+    def test_no_multi_period_keeps_legacy_macro_line_limits_for_both_years(
+        self, tmp_path, monkeypatch
+    ):
+        settings_path = tmp_path / "settings.yml"
+        settings_path.write_text(
+            "data_location: .\n"
+            "model_regions: [R1, R2]\n"
+            "model_periods: [[2026, 2030], [2031, 2040]]\n"
+            "tx_expansion_per_period: 0.5\n"
+        )
+        network = pd.DataFrame(
+            {
+                "Network_Lines": [1],
+                "transmission_path_name": ["R1_to_R2"],
+                "start_region": ["R1"],
+                "dest_region": ["R2"],
+                "Line_Max_Flow_MW": [100.0],
+            }
+        )
+        output = tmp_path / "results"
+        monkeypatch.setattr(
+            "powergenome.run_powergenome.sys.argv",
+            [
+                "run_powergenome",
+                "-sf",
+                str(settings_path),
+                "-rf",
+                str(output),
+                "--macro",
+                "--no-genx",
+                "--no-gens",
+                "--no-load",
+                "--no-multi-period",
+            ],
+        )
+        with (
+            patch("powergenome.run_powergenome.initialize_data_manager"),
+            patch("powergenome.run_powergenome.update_data_manager"),
+            patch("powergenome.run_powergenome.load_tx_costs"),
+            patch(
+                "powergenome.run_powergenome.agg_transmission_constraints",
+                side_effect=lambda **_: network.copy(),
+            ),
+            patch(
+                "powergenome.run_powergenome.insert_tx_costs",
+                side_effect=lambda frame, **_: frame,
+            ),
+        ):
+            main()
+
+        for period in (1, 2):
+            lines = pd.read_csv(
+                output / "assets" / f"assets_{period}" / "powerlines.csv"
+            )
+            assert lines["max_capacity"].tolist() == [150.0]
+            assert "max_new_capacity" not in lines
+            assert "transmission_constraints--MaxNewCapacityConstraint" not in lines
+
     @patch("powergenome.run_powergenome.sys.argv", ["script_name"])
     @patch("powergenome.run_powergenome.Settings")
     @patch("powergenome.run_powergenome.initialize_data_manager")
@@ -394,6 +452,56 @@ class TestMainFunction:
         # Verify initialization calls
         mock_settings_class.assert_called_once_with(config_path=str(test_settings_path))
         mock_init_dm.assert_called_once_with(mock_settings, "test_data.db")
+
+    @patch("powergenome.run_powergenome.sys.argv", ["script_name"])
+    @patch("powergenome.run_powergenome.Settings")
+    @patch("powergenome.run_powergenome.initialize_data_manager")
+    @patch("powergenome.run_powergenome.build_scenario_settings")
+    def test_main_expands_tilde_cli_paths(
+        self,
+        mock_build_scenario,
+        mock_init_dm,
+        mock_settings_class,
+        test_scenario_definitions_path,
+        tmp_path,
+        monkeypatch,
+    ):
+        """`~` in --settings_file/--results_folder works regardless of shell."""
+        home = tmp_path / "home"
+        (home / "study" / "settings").mkdir(parents=True)
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+
+        mock_settings = MagicMock()
+        mock_settings.__getitem__.side_effect = lambda key: {
+            "data_location": "test_data.db",
+            "input_folder": str(test_scenario_definitions_path.parent),
+            "scenario_definitions_fn": test_scenario_definitions_path.name,
+            "model_year": [2030],
+            "model_first_planning_year": [2025],
+        }.get(key)
+        mock_settings.get.side_effect = lambda key, default=None: {
+            "data_location": "test_data.db",
+            "input_folder": str(test_scenario_definitions_path.parent),
+            "scenario_definitions_fn": test_scenario_definitions_path.name,
+            "model_year": [2030],
+            "model_first_planning_year": [2025],
+        }.get(key, default)
+        mock_settings_class.return_value = mock_settings
+        mock_build_scenario.return_value = {}
+
+        with patch("pandas.read_csv") as mock_read_csv:
+            mock_read_csv.return_value = pd.read_csv(test_scenario_definitions_path)
+            with patch("shutil.copytree"):
+                main(
+                    settings_file="~/study/settings",
+                    results_folder="~/tilde_results",
+                )
+
+        mock_settings_class.assert_called_once_with(
+            config_path=str(home / "study" / "settings")
+        )
+        assert (home / "tilde_results").is_dir()
 
     @patch("powergenome.run_powergenome.sys.argv", ["script_name"])
     @patch("powergenome.run_powergenome.Settings")

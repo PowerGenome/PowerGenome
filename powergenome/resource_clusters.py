@@ -218,6 +218,9 @@ class Table:
         Path to dataset.
     df
         In-memory dataframe.
+    filters
+        Keep only rows whose column equals the given value, for each
+        ``{column: value}``. Filters on columns the dataset lacks are ignored.
 
     Attributes
     ----------
@@ -288,13 +291,18 @@ class Table:
     """
 
     def __init__(
-        self, path: Union[str, os.PathLike] = None, df: pd.DataFrame = None
+        self,
+        path: Union[str, os.PathLike] = None,
+        df: pd.DataFrame = None,
+        filters: Dict[str, Any] = None,
     ) -> None:
         self.path = path
-        self.df = df
+        self.filters = dict(filters or {})
         if df is not None:
             if any(not isinstance(x, str) for x in df.columns):
                 raise ValueError("Dataframe columns are not all strings")
+            df = self._filter_rows(df)
+        self.df = df
         self.format = None
         self._dataset = None
         self._columns = None
@@ -318,6 +326,17 @@ class Table:
                 self._columns = pd.read_csv(self.path, nrows=0).columns
         return list(self._columns)
 
+    def _filter_columns(self) -> List[str]:
+        """Columns that :meth:`_filter_rows` needs, so partial reads include them."""
+        return list(self.filters)
+
+    def _filter_rows(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Apply :attr:`filters` on the columns ``df`` has."""
+        for column, value in self.filters.items():
+            if column in df.columns:
+                df = df.loc[df[column] == value].reset_index(drop=True)
+        return df
+
     def read(self, columns: Iterable = None, cache: bool = None) -> pd.DataFrame:
         """
         Read data from memory or from disk.
@@ -340,6 +359,13 @@ class Table:
         if cache is None:
             cache = columns is None
         read_columns = None if cache else columns
+        if read_columns is not None:
+            # Rows can only be filtered if their filter columns are read too.
+            read_columns = list(read_columns) + [
+                c
+                for c in self._filter_columns()
+                if c in self.columns and c not in read_columns
+            ]
         if self.format == "csv":
             if read_columns is None:
                 read_columns = self.columns
@@ -348,6 +374,7 @@ class Table:
             if read_columns is None:
                 read_columns = self.columns
             df = self._dataset.read(columns=list(read_columns)).to_pandas()
+        df = self._filter_rows(df)
         if cache:
             self.df = df
 
@@ -371,6 +398,100 @@ class Table:
         """
         if self.path is not None:
             self.df = None
+
+
+def choose_zone_set(
+    available: Iterable, zone_set: Optional[str], path: Any
+) -> Optional[str]:
+    """
+    Pick the zone set to use from the zone sets a file holds.
+
+    Parameters
+    ----------
+    available
+        Zone sets in the file.
+    zone_set
+        Zone set from the settings, or `None` if unset.
+    path
+        File description used in error messages.
+
+    Returns
+    -------
+    Optional[str]
+        The zone set to keep, or `None` if the file holds none.
+
+    Raises
+    ------
+    ValueError
+        `zone_set` is unset and the file holds more than one zone set, or
+        `zone_set` is not in the file.
+
+    Examples
+    --------
+    >>> choose_zone_set(['z134'], None, 'f')
+    'z134'
+    >>> choose_zone_set(['z134', 'z90'], 'z90', 'f')
+    'z90'
+    >>> choose_zone_set(['z134', 'z90'], None, 'f')
+    Traceback (most recent call last):
+    ...
+    ValueError: f holds zone sets ['z134', 'z90']. Set 'zone_set' to choose one.
+    """
+    available = sorted({str(z) for z in available})
+    if zone_set is None:
+        if len(available) > 1:
+            raise ValueError(
+                f"{path} holds zone sets {available}. Set 'zone_set' to choose one."
+            )
+        return available[0] if available else None
+    if str(zone_set) not in available:
+        raise ValueError(
+            f"zone_set '{zone_set}' is not in {path}; it holds {available}"
+        )
+    return str(zone_set)
+
+
+class ZoneSetTable(Table):
+    """
+    Table limited to the rows of one zone set.
+
+    If the data has a `zone_set` column, rows are limited to the zone set chosen
+    by :func:`choose_zone_set`, so reads raise an error when `zone_set` is unset
+    and the data holds several zone sets, or when `zone_set` is not in the data.
+    Data without the column is used as is.
+
+    Examples
+    --------
+    >>> df = pd.DataFrame({'zone_set': ['z1', 'z2'], 'id': [1, 2]})
+    >>> ZoneSetTable(df=df, zone_set='z2').read()
+      zone_set  id
+    0       z2   2
+    >>> ZoneSetTable(df=df[:1]).read()['id'].tolist()
+    [1]
+    """
+
+    def __init__(
+        self,
+        path: Union[str, os.PathLike] = None,
+        df: pd.DataFrame = None,
+        zone_set: str = None,
+    ) -> None:
+        self.zone_set = zone_set
+        super().__init__(path=path, df=df)
+
+    def _filter_columns(self) -> List[str]:
+        return ["zone_set"]
+
+    def _filter_rows(self, df: pd.DataFrame) -> pd.DataFrame:
+        if "zone_set" not in df.columns:
+            return df
+        where = self.path if self.path is not None else "in-memory metadata"
+        selected = choose_zone_set(
+            df["zone_set"].dropna().unique(), self.zone_set, where
+        )
+        if selected is None:
+            return df
+        return df.loc[df["zone_set"].astype(str) == selected].reset_index(drop=True)
 
 
 class ResourceGroup:
@@ -455,6 +576,13 @@ class ResourceGroup:
     path
         Directory relative to which the file paths `group.metadata` and `group.profiles`
         should be read.
+    profile_path
+        Folder(s) searched for `group.profiles` before `path`.
+    zone_set
+        Zone set to keep when the metadata has a `zone_set` column, so one
+        metadata file can hold several zone sets (e.g. ReEDS `z134` and `z90`)
+        that reuse region names. Required when the metadata holds more than one
+        zone set. See :class:`ZoneSetTable`.
 
     Attributes
     ----------
@@ -484,6 +612,7 @@ class ResourceGroup:
         profiles: pd.DataFrame = None,
         path: str = ".",
         profile_path: Union[str, os.PathLike, List[Union[str, os.PathLike]]] = None,
+        zone_set: str = None,
     ) -> None:
         from powergenome.params import SETTINGS
 
@@ -526,7 +655,9 @@ class ResourceGroup:
             raise ValueError(
                 f"Group metadata missing required keys {missing}: {self.group}"
             )
-        self.metadata = Table(df=metadata, path=self.group.get("metadata"))
+        self.metadata = ZoneSetTable(
+            df=metadata, path=self.group.get("metadata"), zone_set=zone_set
+        )
         self.profiles = None
         if profiles is not None or self.group.get("profiles"):
             self.profiles = Table(df=profiles, path=self.group.get("profiles"))
@@ -536,6 +667,7 @@ class ResourceGroup:
         cls,
         path: Union[str, os.PathLike],
         profile_path: Union[str, os.PathLike, List[Union[str, os.PathLike]]] = None,
+        zone_set: str = None,
     ) -> "ResourceGroup":
         """
         Build from JSON file.
@@ -544,10 +676,19 @@ class ResourceGroup:
         ----------
         path
             Path to JSON file.
+        profile_path
+            Folder(s) searched for the profiles file.
+        zone_set
+            Metadata `zone_set` value to keep (see :class:`ResourceGroup`).
         """
         with open(path, mode="r") as fp:
             group = json.load(fp)
-        return cls(group, path=os.path.dirname(path), profile_path=profile_path)
+        return cls(
+            group,
+            path=os.path.dirname(path),
+            profile_path=profile_path,
+            zone_set=zone_set,
+        )
 
     def test_metadata(self) -> None:
         """
@@ -1089,6 +1230,7 @@ class ClusterBuilder:
         cls,
         paths: Iterable[Union[str, os.PathLike]],
         profile_path: Union[str, os.PathLike, List[Union[str, os.PathLike]]] = None,
+        zone_set: str = None,
     ) -> "ClusterBuilder":
         """
         Load resources from resource group JSON files.
@@ -1097,6 +1239,10 @@ class ClusterBuilder:
         ----------
         paths
             Paths to resource group JSON files.
+        profile_path
+            Folder(s) searched for profiles files.
+        zone_set
+            Metadata `zone_set` value to keep (see :class:`ResourceGroup`).
 
         Raises
         ------
@@ -1106,7 +1252,9 @@ class ClusterBuilder:
         paths = list(paths)
         if not paths:
             raise ValueError(f"No resource groups specified {paths}")
-        return cls([ResourceGroup.from_json(path, profile_path) for path in paths])
+        return cls(
+            [ResourceGroup.from_json(path, profile_path, zone_set) for path in paths]
+        )
 
     def find_groups(self, **kwargs: Any) -> List[ResourceGroup]:
         """

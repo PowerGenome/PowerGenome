@@ -1213,27 +1213,39 @@ def _resource_cluster_cache_names(
     data_file_hash: str,
     target_usd_year: Union[int, None] = None,
     resource_group_dollar_year: Union[int, None] = None,
+    zone_set: Union[str, None] = None,
 ) -> Tuple[str, str]:
     """Return the descriptive cache name and its hash for a renewables cluster.
 
     The target dollar year and the fallback resource group dollar year are part of
     the key because interconnection costs from the resource group metadata are
     converted to the target year before aggregating sites into clusters. A per-row
-    ``dollar_year`` column is covered by ``data_file_hash``.
+    ``dollar_year`` column is covered by ``data_file_hash``. A zone set changes which
+    metadata rows a region name selects.
+
+    Costs are not converted without ``target_usd_year``, and zone sets are optional,
+    so each suffix is left out when unset. With neither set, the key matches the one
+    used before these settings existed and existing caches stay valid.
 
     Returns
     -------
     Tuple[str, str]
         The name written to ``hash_map.csv`` and the hash used for cache filenames.
     """
-    year_suffix = f"_usd{target_usd_year}_rgusd{resource_group_dollar_year}"
+    year_suffix = (
+        f"_usd{target_usd_year}_rgusd{resource_group_dollar_year}"
+        if target_usd_year is not None
+        else ""
+    )
+    zone_set_suffix = f"_zone_set{zone_set}" if zone_set else ""
     name = (
         f"{region}_{technology}_{detail_suffix}_UTC{utc_offset}{year_suffix}"
-        f"_file_{data_file_hash}"
+        f"_file_{data_file_hash}{zone_set_suffix}"
     )
     unique_hash = hash_string_sha256(
         f"{region}_{technology}_{detail_suffix}_UTC{utc_offset}"
         f"_weather_year{weather_year}{year_suffix}_file_{data_file_hash}"
+        f"{zone_set_suffix}"
     )
     return name, unique_hash
 
@@ -1287,7 +1299,9 @@ def add_renewables_clusters(
     """
     if not cluster_builder:
         cluster_builder = build_resource_clusters(
-            settings.get("RESOURCE_GROUPS"), settings.get("RESOURCE_GROUP_PROFILES")
+            settings.get("RESOURCE_GROUPS"),
+            settings.get("RESOURCE_GROUP_PROFILES"),
+            settings.get("zone_set"),
         )
     if not df["technology"].is_unique:
         raise ValueError(
@@ -1404,6 +1418,7 @@ def add_renewables_clusters(
             data_file_hash=data_file_hash,
             target_usd_year=settings.get("target_usd_year"),
             resource_group_dollar_year=settings.get("resource_group_dollar_year"),
+            zone_set=settings.get("zone_set"),
         )
         cache_cluster_fn = unique_hash + "_cluster_data.parquet"
         cache_site_assn_fn = unique_hash + "_site_assn.parquet"
