@@ -17,11 +17,7 @@ from powergenome.cluster.renewables import (
     calc_cluster_values,
     modify_renewable_group,
 )
-from powergenome.database import (
-    ensure_data_manager,
-    get_data,
-    get_data_manager_config,
-)
+from powergenome.database import ensure_data_manager, get_data, get_data_manager_config
 from powergenome.financials import (
     adjust_interconnect_dollar_year,
     investment_cost_calculator,
