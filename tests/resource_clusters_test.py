@@ -2,6 +2,8 @@
 
 import json
 import logging
+import re
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -464,6 +466,138 @@ class TestBuildResourceClusters:
 
         with pytest.raises(ValueError, match="missing required keys"):
             build_resource_clusters(group_path=g)
+
+
+class TestResourceGroupCacheSubfolder:
+    @pytest.mark.parametrize(
+        "paths, expected",
+        [
+            ("groups/wind", "groups_wind"),
+            (Path("groups/wind"), "groups_wind"),
+            ("groups\\wind", "groups_wind"),
+            (["groups/wind", Path("groups/solar")], "groups_wind__groups_solar"),
+            (None, "None"),
+            ([], ""),
+            (["a" * 126, "b" * 127], "a" * 126 + "__" + "b" * 127),
+            ("\u00e9" * 127, "\u00e9" * 127),
+        ],
+    )
+    def test_preserves_legacy_names_within_byte_limit(self, paths, expected):
+        from powergenome.new_build import _resource_group_cache_subfolder
+
+        assert _resource_group_cache_subfolder(paths) == expected
+
+    @pytest.mark.parametrize(
+        "paths",
+        [
+            ["a" * 126, "b" * 128],
+            ["a" * 126, "\u00e9" * 64],
+            Path("a" * 128) / ("b" * 128),
+        ],
+    )
+    def test_hashes_names_exceeding_byte_limit(self, paths):
+        from powergenome.new_build import _resource_group_cache_subfolder
+
+        name = _resource_group_cache_subfolder(paths)
+
+        assert re.fullmatch(r"resource_groups_[0-9a-f]{16}", name)
+        assert len(name.encode("utf-8")) <= 255
+        assert name == _resource_group_cache_subfolder(paths)
+
+    def test_hash_uses_resolved_paths_and_preserves_order(self, tmp_path):
+        from powergenome.new_build import _resource_group_cache_subfolder
+
+        parent = tmp_path / ("a" * 100) / ("b" * 100)
+        wind = parent / "wind" / "groups"
+        solar = parent / "solar" / "groups"
+        name = _resource_group_cache_subfolder([wind, solar])
+
+        assert name == _resource_group_cache_subfolder(
+            [str(wind), str(solar / ".." / "groups")]
+        )
+        assert name != _resource_group_cache_subfolder([solar, wind])
+        assert name != _resource_group_cache_subfolder([wind, parent / "groups"])
+        assert _resource_group_cache_subfolder(wind) == _resource_group_cache_subfolder(
+            [str(wind)]
+        )
+
+    def test_hash_distinguishes_paths_before_separator_replacement(self, tmp_path):
+        from powergenome.new_build import _resource_group_cache_subfolder
+
+        parent = tmp_path / ("a" * 100) / ("b" * 100)
+
+        assert _resource_group_cache_subfolder(
+            parent / "wind" / "groups"
+        ) != _resource_group_cache_subfolder(parent / "wind_groups")
+
+    def test_long_resource_group_paths_cache_and_reuse_clusters(
+        self, tmp_path, monkeypatch
+    ):
+        from powergenome import new_build
+
+        group = tmp_path / "project" / ("resource_groups_" + "w" * 80)
+        existing_group = (
+            tmp_path
+            / "checkouts"
+            / ("worktree_" + "x" * 80)
+            / "existing_resource_groups"
+        )
+        group.mkdir(parents=True)
+        existing_group.mkdir(parents=True)
+        (group / "wind.json").write_text(
+            json.dumps(
+                {
+                    "technology": "landbasedwind",
+                    "existing": False,
+                    "metadata": "meta.csv",
+                    "profiles": "profiles.parquet",
+                }
+            )
+        )
+        (group / "meta.csv").write_text(
+            "region,capacity_mw,cpa_id,interconnect_annuity\nA,10,a1,1000\n"
+        )
+        pd.DataFrame({"a1": np.full(8760, 0.2)}).to_parquet(group / "profiles.parquet")
+        (existing_group / "hydro.json").write_text(
+            json.dumps(
+                {"technology": "hydro", "existing": True, "metadata": "meta.csv"}
+            )
+        )
+        (existing_group / "meta.csv").write_text("id,region,capacity_mw\n1,A,5\n")
+
+        paths = [group, existing_group]
+        legacy_name = "__".join(
+            str(p).replace("/", "_").replace("\\", "_") for p in paths
+        )
+        assert len(legacy_name.encode("utf-8")) > 255
+        settings = {
+            "RESOURCE_GROUPS": paths,
+            "input_folder": tmp_path / "inputs",
+            "renewables_clusters": [{"region": "A", "technology": "landbasedwind"}],
+        }
+        df = pd.DataFrame(
+            {"technology": ["LandbasedWind_Class1_Moderate"], "region": ["A"]}
+        )
+
+        result = new_build.add_renewables_clusters(
+            df, "A", settings, cache_results=True, use_cache=False
+        )
+
+        (cache_folder,) = (tmp_path / "inputs" / "cluster_assignments").iterdir()
+        assert len(cache_folder.name.encode("utf-8")) <= 255
+        assert len(list(cache_folder.glob("*_cluster_data.parquet"))) == 1
+        assert len(list(cache_folder.glob("*_site_assn.parquet"))) == 1
+        assert (cache_folder / "hash_map.csv").is_file()
+        assert result["Max_Cap_MW"].sum() == pytest.approx(10)
+
+        def fail_recompute(*args, **kwargs):
+            pytest.fail("Cached clusters should be reused, not recomputed")
+
+        monkeypatch.setattr(new_build, "assign_site_cluster", fail_recompute)
+        cached = new_build.add_renewables_clusters(
+            df, "A", settings, cache_results=False, use_cache=True
+        )
+        pd.testing.assert_frame_equal(cached, result)
 
 
 class TestZoneSetFilter:

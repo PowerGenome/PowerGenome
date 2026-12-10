@@ -4,6 +4,7 @@ Functions to fetch and modify new-build resource data
 
 import collections
 import copy
+import json
 import logging
 import operator
 from pathlib import Path
@@ -1204,6 +1205,20 @@ def flatten_cluster_def(
     return detail_suffix
 
 
+def _resource_group_cache_subfolder(
+    rg_paths: Union[str, Path, List[Union[str, Path]], None],
+) -> str:
+    """Keep legacy cache directory names unless they exceed 255 UTF-8 bytes."""
+    paths = rg_paths if isinstance(rg_paths, list) else [rg_paths]
+    sub_folder = "__".join(str(p).replace("/", "_").replace("\\", "_") for p in paths)
+    if len(sub_folder.encode("utf-8")) <= 255:
+        return sub_folder
+
+    resolved_paths = [str(Path(p).resolve()) for p in paths]
+    path_hash = hash_string_sha256(json.dumps(resolved_paths))[:16]
+    return f"resource_groups_{path_hash}"
+
+
 def _resource_cluster_cache_names(
     region: str,
     technology: str,
@@ -1424,12 +1439,7 @@ def add_renewables_clusters(
         cache_site_assn_fn = unique_hash + "_site_assn.parquet"
 
         rg_paths = settings.get("RESOURCE_GROUPS") or SETTINGS.get("RESOURCE_GROUPS")
-        if isinstance(rg_paths, list):
-            sub_folder = "__".join(
-                str(p).replace("/", "_").replace("\\", "_") for p in rg_paths
-            )
-        else:
-            sub_folder = str(rg_paths).replace("/", "_").replace("\\", "_")
+        sub_folder = _resource_group_cache_subfolder(rg_paths)
         cache_folder = Path(
             settings["input_folder"] / "cluster_assignments" / sub_folder
         )
