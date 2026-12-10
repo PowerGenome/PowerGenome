@@ -288,6 +288,67 @@ def _check_year_list_consistency(settings: dict) -> List[ValidationResult]:
     return results
 
 
+def _is_integer_year(value: Any) -> bool:
+    """True if ``value`` is an integer-like year; ``bool`` is not a year."""
+    # bool is a subclass of int, so float(True) would otherwise pass as year 1.
+    if isinstance(value, bool):
+        return False
+    try:
+        return float(value).is_integer()
+    except (TypeError, ValueError):
+        return False
+
+
+def _integer_year_errors(
+    settings: dict, key: str, message: str
+) -> List[ValidationResult]:
+    """ERROR for each value of ``key`` that is not an integer year.
+
+    Year-keyed dictionaries are resolved to scalars later, but every value in them must
+    be an integer year. Unset settings are handled by other checks.
+    """
+    value = settings.get(key)
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        entries = list(value.items())
+    else:
+        entries = [(None, value)]
+
+    results = []
+    for sub_key, entry in entries:
+        if _is_integer_year(entry):
+            continue
+        detail = f"Got {entry!r} ({type(entry).__name__})"
+        if sub_key is not None:
+            detail += f" for key {sub_key!r}"
+        results.append(_err(key, message, detail=detail))
+    return results
+
+
+def _check_target_usd_year(settings: dict) -> List[ValidationResult]:
+    """ERROR if ``target_usd_year`` is not an integer year.
+
+    Absence is reported separately by ``_check_required_keys``.
+    """
+    return _integer_year_errors(
+        settings, "target_usd_year", "'target_usd_year' must be an integer year"
+    )
+
+
+def _check_resource_group_dollar_year(settings: dict) -> List[ValidationResult]:
+    """ERROR if ``resource_group_dollar_year`` is not an integer year.
+
+    The setting is the fallback dollar year of resource group site metadata, used to
+    convert interconnection costs to ``target_usd_year``.
+    """
+    return _integer_year_errors(
+        settings,
+        "resource_group_dollar_year",
+        "'resource_group_dollar_year' must be an integer year",
+    )
+
+
 def _check_paths_exist(settings: dict) -> List[ValidationResult]:
     """ERROR if configured file-system paths do not exist."""
     results = []
@@ -541,6 +602,8 @@ def _check_fuel_consistency(settings: dict) -> List[ValidationResult]:
 _PHASE1_CHECKS = [
     _check_required_keys,
     _check_year_list_consistency,
+    _check_target_usd_year,
+    _check_resource_group_dollar_year,
     _check_paths_exist,
     _check_region_consistency,
     _check_model_tag_coverage,
