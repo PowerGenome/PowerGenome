@@ -17,6 +17,14 @@ and this project adheres to Semantic Versioning.
   set, as does a `zone_set` the metadata lacks. Metadata with one zone set or no
   `zone_set` column is unaffected, and new-build cluster caches are keyed by the
   zone set only when it is set.
+- Demand for a planning year that is not in the demand table is interpolated
+  linearly, hour by hour, between the nearest earlier and later years in the
+  table, so a table with 2030 and 2040 demand covers a 2035 planning year. The
+  two years must hold demand for the same regions, weather years and hours. A
+  planning year before the first or after the last year in the table raises an
+  error that lists the years the table holds. The supplemental demand table is
+  interpolated the same way when it has a `year` column; a planning year after
+  its last year logs a warning and adds no supplemental demand.
 
 ### Changed
 

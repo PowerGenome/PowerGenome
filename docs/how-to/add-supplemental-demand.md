@@ -27,7 +27,7 @@ Optional columns that PowerGenome will automatically use if present:
 
 | Column | Description |
 | -------- | ------------- |
-| `year` | Planning year; when present, rows are filtered to the current `model_year` |
+| `year` | Planning year; when present, rows are filtered to the current `model_year`. A `model_year` between two years in the table is interpolated from both years' rows |
 | `scenario` | Scenario identifier; at most one non-null value may remain after filtering (see [Step 3](#step-3-select-a-scenario-optional)) |
 | `weather_year` | Weather year; use `all` to apply to every weather year, a specific year (e.g. `2012`) to apply only to that weather year, or a blank value to **skip** the row (see [Step 4](#step-4-handle-multiple-weather-years)) |
 
@@ -206,7 +206,9 @@ supplemental_demand_table:
 PowerGenome will:
 
 1. Load rows where `scenario = "high_data_center"`
-2. Filter to the current `model_year` (because the `year` column is present)
+2. Filter to the current `model_year` (because the `year` column is present). If
+   the table has no rows for that year but has years before and after it, the rows
+   of both years are used, scaled by linear interpolation weights
 3. Add the `load_mw` values to every hour in every matching region
 
 ---

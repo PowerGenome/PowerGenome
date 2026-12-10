@@ -31,7 +31,8 @@ demand_table:
 - `region`: Base region name, or a model region that is not aggregated
 - `time_index`: Hour index
 - `load_mw`: Demand in MW
-- `year`: Planning year
+- `year`: Planning year. A `model_year` missing from the table is interpolated
+  from the years before and after it (see **Multi-Period Coverage** below).
 
 **Optional columns**:
 
@@ -55,7 +56,9 @@ time_index,weather_year,region,load_mw,year,scenario
 ```
 
 !!! important "Multi-Period Coverage"
-    The `demand_table` should contain hourly demand projections for **all future modeling periods**. For example, if your model runs from 2030 to 2050 in 5-year increments, the table should include demand data for 2030, 2035, 2040, 2045, and 2050.
+    The `demand_table` must cover the range of modeling periods: it needs a year at or before the first planning year and a year at or after the last one. Planning years that are not in the table are interpolated. For example, a table with demand for 2030, 2040, and 2050 covers a model that runs from 2030 to 2050 in 5-year increments.
+
+    When the table has no rows for a `model_year` that falls between two of its years, PowerGenome interpolates demand linearly, hour by hour, between the nearest earlier and later years. For 2035 from 2030 and 2040, each hour's demand is the average of that hour in 2030 and 2040; for 2032 it is 80% of the 2030 value plus 20% of the 2040 value. The two years must hold demand for the same regions, weather years, and hours. Without a `weather_year` setting, only weather years present in both years are used, and a warning names any that are skipped. A `model_year` before the first or after the last year in the table raises an error.
 
 ### Demand Scenarios
 
@@ -111,7 +114,13 @@ supplemental_demand_table:
 
 **Optional columns**:
 
-- `year`: When present, rows are filtered to the current `model_year`
+- `year`: When present, rows are filtered to the current `model_year`. A
+  `model_year` between two years in the table uses the rows of both years, with
+  `load_mw` scaled by linear interpolation weights (for 2035 from 2030 and 2040,
+  half of each). Because supplemental rows are added together, the two years can
+  list different regions or hours: a row missing from one year counts as zero in
+  that year. A `model_year` before the table's first year adds no supplemental
+  demand, and one after its last year adds none and logs a warning.
 - `scenario`: Scenario identifier; when present, exactly one scenario must remain after
   loading. If multiple scenarios are found and none has been selected, PowerGenome raises
   a descriptive error listing the available scenario names and showing how to select one
