@@ -30,6 +30,10 @@ and this project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Cluster-assignment cache directory names longer than 255 UTF-8 bytes now use a
+  short hash of the ordered, resolved `RESOURCE_GROUPS` paths, avoiding
+  "File name too long" errors for long paths or lists of resource-group folders.
+  Existing cache directory names within the limit are unchanged.
 - Battery and HydroRes retirement floors were written to a
   `min_retired_capacity` column that Macro never reads for those asset types,
   so every storage retirement requirement was silently dropped. Macro's
