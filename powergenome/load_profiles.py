@@ -340,7 +340,9 @@ def make_load_curves(
             weather_years = [
                 wy for wy in per_year[0] if all(wy in other for other in per_year[1:])
             ]
-            dropped = sorted({wy for wys in per_year for wy in wys} - set(weather_years))
+            dropped = sorted(
+                {wy for wys in per_year for wy in wys} - set(weather_years)
+            )
             if dropped:
                 logger.warning(
                     "Weather year(s) %s are not available in every demand year used to "
