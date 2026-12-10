@@ -9,6 +9,14 @@ and this project adheres to Semantic Versioning.
 
 ### Added
 
+- When generators are built, one warning lists the `regional_tag_values` entries
+  that tag no resource: technology keys that match no resource in any region
+  they are listed under, and regions that have no resources. A key that matches
+  nothing (for example `LandbasedWind Class3`, which has a space where resource
+  names have `_`) used to leave those resources with the default tag value
+  silently. Entries copied from `capacity_reserve_values` are not checked, and a
+  warning is logged only once per run even when several cases or planning
+  periods produce it.
 - A `zone_set` setting names the zone set (complete set of base regions, such as
   ReEDS `z134` or `z90`) that `model_regions` and `region_aggregations` use.
   Resource group metadata with a `zone_set` column keeps only that zone set's
