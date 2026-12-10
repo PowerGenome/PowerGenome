@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 import powergenome.load_profiles as lp_mod
+from powergenome.database import DataManager
 from powergenome.load_profiles import add_supplemental_demand
 from powergenome.load_profiles import make_load_curves as _make_load_curves
 from powergenome.load_profiles import subtract_distributed_generation
@@ -1137,7 +1138,8 @@ def _demand_by_year(year_loads, wy_hours, regions=("R1",)):
     return pd.concat(frames, ignore_index=True)
 
 
-def test_make_load_curves_interpolates_between_years(monkeypatch):
+@pytest.mark.parametrize("weather_year", [None, [2013, 2012]])
+def test_make_load_curves_interpolates_between_years(monkeypatch, weather_year):
     """A model year between demand years is a linear blend of the two years."""
     demand = _demand_by_year(
         {2030: (100.0, 10.0), 2040: (200.0, 30.0), 2050: (1000.0, 1000.0)},
@@ -1146,12 +1148,17 @@ def test_make_load_curves_interpolates_between_years(monkeypatch):
     )
     # Hour-varying demand so a mismatched hour alignment would show up.
     demand["load_mw"] += demand["time_index"]
+    demand.loc[demand["weather_year"] == 2013, "load_mw"] += 5
     out = _run_make_load_curves(
-        monkeypatch, demand, model_regions=("R1", "R2"), model_year=2034
+        monkeypatch,
+        demand,
+        model_regions=("R1", "R2"),
+        model_year=2034,
+        weather_year=weather_year,
     )
-    # 2034 is 40% of the way from 2030 to 2040.
-    assert list(out["R1"]) == pytest.approx([141.0, 142.0, 143.0] * 2)
-    assert list(out["R2"]) == pytest.approx([19.0, 20.0, 21.0] * 2)
+    # 2034 is 40% of the way from 2030 to 2040; blocks match the chronological VRE order.
+    assert list(out["R1"]) == pytest.approx([141.0, 142.0, 143.0, 146.0, 147.0, 148.0])
+    assert list(out["R2"]) == pytest.approx([19.0, 20.0, 21.0, 24.0, 25.0, 26.0])
 
 
 def test_make_load_curves_interpolates_aggregated_regions(monkeypatch):
@@ -1178,6 +1185,32 @@ def test_make_load_curves_exact_year_not_interpolated(monkeypatch):
     assert list(out["R1"]) == [200.0, 200.0]
 
 
+@pytest.mark.parametrize("model_year, expected", [(2030, 100.0), (2035, 150.0)])
+@pytest.mark.parametrize("weather_year", [None, 2012])
+def test_make_load_curves_accepts_text_year_columns(
+    monkeypatch, tmp_path, model_year, expected, weather_year
+):
+    demand = _demand_by_year({2030: (100.0,), 2040: (200.0,)}, {2012: 2}).astype(
+        {"year": str, "weather_year": str}
+    )
+    demand.to_parquet(tmp_path / "demand.parquet", index=False)
+    settings = {
+        "model_year": model_year,
+        "model_regions": ["R1"],
+        "demand_table": "demand.parquet",
+        "weather_year": weather_year,
+    }
+    monkeypatch.setattr(DataManager, "_instance", None)
+    manager = DataManager()
+    manager.initialize(settings, tmp_path)
+    monkeypatch.setattr(lp_mod, "get_data", manager.get_data)
+    try:
+        out = _make_load_curves(settings)
+    finally:
+        manager.close()
+    assert list(out["R1"]) == [expected, expected]
+
+
 @pytest.mark.parametrize("model_year", [2025, 2045])
 def test_make_load_curves_year_outside_range_raises(monkeypatch, model_year):
     demand = _demand_by_year({2030: (100.0,), 2040: (200.0,)}, {2012: 2})
@@ -1197,10 +1230,36 @@ def test_make_load_curves_interpolation_mismatched_hours_raises(monkeypatch):
         _run_make_load_curves(monkeypatch, demand, model_year=2035)
 
 
-def test_make_load_curves_interpolation_skips_unshared_weather_years(
-    monkeypatch, caplog
+def test_make_load_curves_interpolation_missing_endpoint_raises(monkeypatch):
+    demand = _demand_by_year({2030: (100.0,), 2040: (200.0,)}, {2012: 2})
+    demand.loc[(demand["year"] == 2030) & (demand["time_index"] == 2), "load_mw"] = (
+        np.nan
+    )
+    with pytest.raises(ValueError, match="do not have non-null demand in both years"):
+        _run_make_load_curves(monkeypatch, demand, model_year=2035)
+
+
+@pytest.mark.parametrize(
+    "hi_weather_year, resolution",
+    [(2012, "Set `weather_year`.*2012"), (2014, "Add at least one weather year")],
+)
+def test_make_load_curves_interpolation_requires_shared_weather_year_selection(
+    monkeypatch, hi_weather_year, resolution
 ):
-    """Without a weather_year setting, only weather years in both years are used."""
+    demand = pd.concat(
+        [
+            _long_load({2012: 2, 2013: 2}, 100.0, model_year=2030),
+            _long_load({hi_weather_year: 2}, 200.0, model_year=2040),
+        ],
+        ignore_index=True,
+    )
+    with pytest.raises(
+        ValueError, match=f"matching weather-year coverage.*{resolution}"
+    ):
+        _run_make_load_curves(monkeypatch, demand, model_year=2035)
+
+
+def test_make_load_curves_interpolates_shared_weather_year_with_supplement(monkeypatch):
     demand = pd.concat(
         [
             _long_load({2012: 2, 2013: 2}, 100.0, model_year=2030),
@@ -1208,10 +1267,24 @@ def test_make_load_curves_interpolation_skips_unshared_weather_years(
         ],
         ignore_index=True,
     )
-    with caplog.at_level("WARNING", logger="powergenome.load_profiles"):
-        out = _run_make_load_curves(monkeypatch, demand, model_year=2035)
-    assert list(out["R1"]) == pytest.approx([150.0, 150.0])
-    assert "2013" in caplog.text
+    supp = pd.DataFrame(
+        {
+            "year": [2030, 2030, 2040],
+            "weather_year": [2012, 2013, 2012],
+            "region": ["R1"] * 3,
+            "time_index": ["all"] * 3,
+            "load_mw": [10.0, 1000.0, 30.0],
+        }
+    )
+    out = _run_make_load_curves(
+        monkeypatch,
+        demand,
+        supp=supp,
+        supp_cols=supp.columns.tolist(),
+        model_year=2035,
+        weather_year=2012,
+    )
+    assert list(out["R1"]) == pytest.approx([170.0, 170.0])
 
 
 def test_make_load_curves_interpolation_requested_weather_year_missing(monkeypatch):

@@ -20,7 +20,9 @@ and this project adheres to Semantic Versioning.
 - Demand for a planning year that is not in the demand table is interpolated
   linearly, hour by hour, between the nearest earlier and later years in the
   table, so a table with 2030 and 2040 demand covers a 2035 planning year. The
-  two years must hold demand for the same regions, weather years and hours. A
+  two years must hold non-null demand for the same regions and hours in the
+  weather years used. If weather-year coverage differs, set `weather_year`
+  explicitly to years available in both demand years and other hourly inputs. A
   planning year before the first or after the last year in the table raises an
   error that lists the years the table holds. The supplemental demand table is
   interpolated the same way when it has a `year` column; a planning year after

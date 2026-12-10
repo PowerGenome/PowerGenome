@@ -156,7 +156,9 @@ last applies only to hour 3 of 2013.
     When the supplemental table includes `weather_year` and the load weather
     years are known from settings or the data, every weather year must be
     covered by a specific-year row or an `all` row. Otherwise PowerGenome raises
-    an error. No coverage check runs when the column is absent.
+    an error. When an explicit `weather_year` setting is used to interpolate base
+    demand, supplemental rows for years outside that selection are ignored.
+    No coverage check runs when the column is absent.
 
 !!! tip "How supplemental demand is added"
     In the standard load pipeline, supplemental demand is added before hours are

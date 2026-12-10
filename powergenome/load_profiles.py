@@ -193,9 +193,10 @@ def _interpolate_demand_years(
     key_cols = [
         c for c in ("region", "weather_year", "time_index") if c in load_curves.columns
     ]
-    years = pd.to_numeric(load_curves["year"]).astype(int)
     by_year = {
-        year: load_curves.loc[years == year].groupby(key_cols)["load_mw"].sum()
+        year: load_curves.loc[load_curves["year"] == year]
+        .groupby(key_cols)["load_mw"]
+        .sum(min_count=1)
         for year in sorted(year_weights)
     }
     wide = pd.concat(by_year, axis=1)
@@ -205,7 +206,7 @@ def _interpolate_demand_years(
         raise ValueError(
             f"Demand for model year {model_year} cannot be interpolated between "
             f"{_format_years(year_weights)} because {int(incomplete.sum())} "
-            f"{'/'.join(key_cols)} combination(s) have demand in only one of those "
+            f"{'/'.join(key_cols)} combination(s) do not have non-null demand in both "
             f"years, for example {examples}. Each year must hold demand for the same "
             "regions, weather years and hours."
         )
@@ -230,7 +231,8 @@ def make_load_curves(
 
     When the demand table has no rows for "model_year" but has years before and
     after it, demand is interpolated linearly, hour by hour, between the nearest
-    earlier and later years.
+    earlier and later years. If those years have different weather-year coverage,
+    "weather_year" must be set to one or more years available in both.
 
     Returns
     -------
@@ -244,8 +246,8 @@ def make_load_curves(
         No table in the database with the supplied name.
     ValueError
         "model_year" is before the first or after the last year in the demand
-        table, a requested weather year is missing, or the two years used for
-        interpolation do not hold demand for the same hours.
+        table, weather-year coverage does not match the selection, or the two
+        years used for interpolation do not hold non-null demand for the same hours.
     """
     # IPM regions to keep. Regions not in this list will be dropped from the
     # dataframe
@@ -317,40 +319,52 @@ def make_load_curves(
             hi_w,
         )
 
+    configured_weather_year = settings.get("weather_year")
     weather_years = None
     if "weather_year" in load_curve_columns:
-        if settings.get("weather_year"):
-            weather_years = (
-                settings["weather_year"]
-                if isinstance(settings["weather_year"], list)
-                else [settings["weather_year"]]
+        if configured_weather_year:
+            requested = (
+                configured_weather_year
+                if isinstance(configured_weather_year, list)
+                else [configured_weather_year]
             )
+            weather_years = [_norm_weather_year(wy) for wy in requested]
         else:
-            # Find the weather years available for the model year in the demand
-            # table. When interpolating, keep the weather years that both
-            # bracketing years have.
-            per_year = []
+            per_year = {}
             for year in year_weights:
                 s = f"""
                     SELECT DISTINCT weather_year
                     FROM demand
                     WHERE year = {year}
                     """
-                per_year.append(get_data("demand", query=s).weather_year.to_list())
-            weather_years = [
-                wy for wy in per_year[0] if all(wy in other for other in per_year[1:])
-            ]
-            dropped = sorted(
-                {wy for wys in per_year for wy in wys} - set(weather_years)
-            )
-            if dropped:
-                logger.warning(
-                    "Weather year(s) %s are not available in every demand year used to "
-                    "interpolate model year %s (%s) and are skipped.",
-                    dropped,
-                    model_year,
-                    _format_years(year_weights),
+                available = get_data("demand", query=s)["weather_year"]
+                per_year[year] = (
+                    available.map(_norm_weather_year).dropna().unique().tolist()
                 )
+            weather_years = next(iter(per_year.values()))
+            if interpolate:
+                lo_wys, hi_wys = (set(years) for years in per_year.values())
+                if not lo_wys or lo_wys != hi_wys:
+                    common = lo_wys & hi_wys
+                    coverage = "; ".join(
+                        f"{year}: {_format_years(wys)}"
+                        for year, wys in per_year.items()
+                    )
+                    resolution = (
+                        f"Set `weather_year` to one or more of the shared years "
+                        f"({_format_years(common)}) so all hourly inputs use the same timeline."
+                        if common
+                        else "Add at least one weather year available in both demand years "
+                        "and the other hourly inputs."
+                    )
+                    raise ValueError(
+                        f"Demand for model year {model_year} cannot be interpolated "
+                        f"without matching weather-year coverage ({coverage}). {resolution}"
+                    )
+
+        if interpolate:
+            # Other hourly inputs concatenate selected weather years chronologically.
+            weather_years = sorted(set(weather_years))
 
     filters = [
         [
@@ -359,7 +373,7 @@ def make_load_curves(
         ]
         + (
             [("weather_year", "in", weather_years)]
-            if settings.get("weather_year") or (interpolate and weather_years)
+            if configured_weather_year or (interpolate and weather_years)
             else []
         )
     ]
@@ -370,7 +384,11 @@ def make_load_curves(
         filters=filters,
     )
     has_weather_year = "weather_year" in load_curves.columns
+    load_curves["year"] = pd.to_numeric(load_curves["year"])
     if has_weather_year:
+        load_curves["weather_year"] = load_curves["weather_year"].map(
+            _norm_weather_year
+        )
         for year in sorted(year_weights):
             year_wys = set(
                 load_curves.loc[load_curves["year"] == year, "weather_year"].unique()
@@ -400,6 +418,7 @@ def make_load_curves(
         region_agg_map=region_agg_map,
         region_aggregations=settings.get("region_aggregations", {}) or {},
         weather_years=weather_years if has_weather_year else None,
+        filter_weather_years=interpolate and bool(configured_weather_year),
     )
 
     # Renumber hours sequentially 1..N per region. Base and supplemental rows
@@ -834,6 +853,8 @@ def add_supplemental_demand_long(
     region_agg_map: Dict[str, str],
     region_aggregations: Dict[str, List[str]],
     weather_years: Optional[List[int]] = None,
+    *,
+    filter_weather_years: bool = False,
 ) -> pd.DataFrame:
     """Add supplemental demand to a long (one row per region x hour) load frame.
 
@@ -861,6 +882,9 @@ def add_supplemental_demand_long(
         Ordered list of weather years known to the load data (usually
         ``settings["weather_year"]``).  Used to expand ``"all"`` weather_year rows
         and to validate coverage and specific-year references.
+    filter_weather_years : bool, optional
+        Ignore supplemental rows for weather years outside the explicit selection
+        used to interpolate base demand.
     """
     load_curves = load_curves.copy()
     load_curves["_is_supp"] = 0
@@ -881,6 +905,8 @@ def add_supplemental_demand_long(
     # column AND the load data's weather years are known.  Every weather year in
     # the load data must be covered by a specific-year row or an "all" row.
     if has_wy_col and weather_years:
+        if filter_weather_years:
+            supp = supp.loc[supp["_norm_wy"].isin([*weather_years, "all"])]
         covered_years = set(
             supp.loc[~supp["_norm_wy"].astype(str).eq("all"), "_norm_wy"]
         )
