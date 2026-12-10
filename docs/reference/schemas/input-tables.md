@@ -125,6 +125,14 @@ Matching values are applied to generator rows before output formatting.
 Non-null parameter values are applied to matching rows. The v6 output writer
 then splits those rows into resource files and may omit empty columns.
 
+`Min_Duration` and `Max_Duration` apply to existing and new-build resources
+alike, and GenX and Macro enforce them on total capacity. PowerGenome logs a
+warning that lists each existing storage resource whose
+`Existing_Cap_MWh / Existing_Cap_MW` falls outside these bounds, because the
+model must retire capacity to meet them, or is infeasible if the resource
+cannot retire. The check skips a missing bound and a `Max_Duration` of zero or
+less.
+
 ---
 
 ## Transmission constraints (`transmission_constraints`)

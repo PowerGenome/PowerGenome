@@ -27,6 +27,13 @@ and this project adheres to Semantic Versioning.
   error that lists the years the table holds. The supplemental demand table is
   interpolated the same way when it has a `year` column; a planning year after
   its last year logs a warning and adds no supplemental demand.
+- A warning now lists existing storage resources whose energy-to-power ratio
+  (`Existing_Cap_MWh / Existing_Cap_MW`) falls outside the `Min_Duration` or
+  `Max_Duration` assigned from the operational constraints table. GenX and Macro
+  apply these bounds to total capacity, so such resources must retire capacity
+  to meet them, or make the model infeasible when they cannot retire. For
+  example, the ReEDS-based table sets 8-20 hours for pumped hydro, while several
+  existing pumped hydro clusters report 4-76 hours (#546).
 
 ### Changed
 

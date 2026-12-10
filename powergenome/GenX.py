@@ -527,6 +527,92 @@ def add_misc_gen_values(
     return gen_clusters
 
 
+def check_existing_storage_duration(
+    gen_df: pd.DataFrame,
+    resource_col: str = "Resource",
+    tol: float = 1e-3,
+) -> pd.DataFrame:
+    """Warn when existing storage capacity conflicts with Min/Max_Duration bounds.
+
+    GenX and Macro constrain total capacity of storage resources so that
+    ``Min_Duration * Cap_MW <= Cap_MWh <= Max_Duration * Cap_MW``. Duration bounds from
+    the operational constraints table are applied to every matching resource,
+    including existing units whose ``Existing_Cap_MWh`` comes from plant data. If the
+    existing duration (``Existing_Cap_MWh / Existing_Cap_MW``) is outside the bounds,
+    the model must retire capacity to satisfy them, or is infeasible when the resource
+    cannot retire.
+
+    A bound is ignored when it is missing (NaN). A ``Max_Duration`` of zero or less is
+    also ignored, because it is the fill value for resources with no maximum.
+
+    Parameters
+    ----------
+    gen_df : pd.DataFrame
+        Generator dataframe with columns ``Existing_Cap_MW`` and ``Existing_Cap_MWh``
+        and optionally ``Min_Duration`` and ``Max_Duration``.
+    resource_col : str, optional
+        Column with resource names, by default "Resource".
+    tol : float, optional
+        Relative tolerance on the bounds, to allow for rounding, by default 1e-3.
+
+    Returns
+    -------
+    pd.DataFrame
+        The unmodified ``gen_df``, so the function can be used with ``pipe``.
+    """
+    required = {"Existing_Cap_MW", "Existing_Cap_MWh"}
+    if not required.issubset(gen_df.columns) or not (
+        {"Min_Duration", "Max_Duration"} & set(gen_df.columns)
+    ):
+        return gen_df
+
+    cap_mw = pd.to_numeric(gen_df["Existing_Cap_MW"], errors="coerce")
+    cap_mwh = pd.to_numeric(gen_df["Existing_Cap_MWh"], errors="coerce")
+    existing = (cap_mw > 0) & (cap_mwh > 0)
+    if not existing.any():
+        return gen_df
+
+    nan = pd.Series(np.nan, index=gen_df.index)
+    min_dur = pd.to_numeric(gen_df.get("Min_Duration", nan), errors="coerce")
+    max_dur = pd.to_numeric(gen_df.get("Max_Duration", nan), errors="coerce")
+    max_dur = max_dur.where(max_dur > 0)
+    duration = cap_mwh / cap_mw
+
+    below_min = existing & min_dur.notna() & (duration < min_dur * (1 - tol))
+    above_max = existing & max_dur.notna() & (duration > max_dur * (1 + tol))
+    conflict = below_min | above_max
+    if not conflict.any():
+        return gen_df
+
+    report = pd.DataFrame(
+        {
+            "Existing_Cap_MW": cap_mw[conflict],
+            "Existing_Cap_MWh": cap_mwh[conflict],
+            "Duration_h": duration[conflict].round(2),
+            "Min_Duration": min_dur[conflict],
+            "Max_Duration": max_dur[conflict],
+        }
+    )
+    if resource_col in gen_df.columns:
+        report.index = gen_df.loc[conflict, resource_col]
+    if "Can_Retire" in gen_df.columns:
+        report["Can_Retire"] = gen_df.loc[conflict, "Can_Retire"].values
+
+    logger.warning(
+        f"{len(report)} existing storage resource(s) have an energy-to-power ratio "
+        "(Existing_Cap_MWh / Existing_Cap_MW) outside the Min_Duration/Max_Duration "
+        "bounds assigned from the operational constraints table. GenX and Macro apply "
+        "these bounds to total capacity, so the model must retire energy or power "
+        "capacity to meet them, and is infeasible if the resource cannot retire "
+        "(Can_Retire = 0, minimum retirement constraints, or multi-stage cases). "
+        "Consider region-specific values in the operational constraints table or "
+        "separate technology names for existing and new resources.\n\n"
+        f"{report.to_string()}"
+    )
+
+    return gen_df
+
+
 @auto_fill_settings()
 def reduce_time_domain(
     resource_profiles, load_profiles, settings=None, variable_resources_only=True
