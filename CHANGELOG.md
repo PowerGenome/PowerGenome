@@ -17,6 +17,16 @@ and this project adheres to Semantic Versioning.
   set, as does a `zone_set` the metadata lacks. Metadata with one zone set or no
   `zone_set` column is unaffected, and new-build cluster caches are keyed by the
   zone set only when it is set.
+- Demand for a planning year that is not in the demand table is interpolated
+  linearly, hour by hour, between the nearest earlier and later years in the
+  table, so a table with 2030 and 2040 demand covers a 2035 planning year. The
+  two years must hold non-null demand for the same regions and hours in the
+  weather years used. If weather-year coverage differs, set `weather_year`
+  explicitly to years available in both demand years and other hourly inputs. A
+  planning year before the first or after the last year in the table raises an
+  error that lists the years the table holds. The supplemental demand table is
+  interpolated the same way when it has a `year` column; a planning year after
+  its last year logs a warning and adds no supplemental demand.
 
 ### Changed
 
@@ -121,9 +131,20 @@ and this project adheres to Semantic Versioning.
   existing renewable resource groups) and shows how `download_zenodo_data`
   fetches each of them, notes that `~` is not expanded in settings, and includes
   a duplicate-table exercise.
+- Resource group interconnection costs are converted to `target_usd_year`. Site metadata
+  (`interconnect_capex_mw` and `interconnect_annuity`, in the flexible `renewables_clusters`
+  path and the legacy preclustered path) is adjusted with the CPI table using each row's
+  `dollar_year` column, or the new optional `resource_group_dollar_year` setting when the
+  column is absent. Without either, costs keep their original values and a warning is
+  logged. Cluster cache keys now include both years, so changing them rebuilds the affected
+  clusters. Settings-provided `interconnect_capex_mw` is unchanged and must already be in
+  `target_usd_year` dollars.
 
 ### Changed
 
+- Settings validation now requires `target_usd_year` and `resource_group_dollar_year`
+  to be integer years. Booleans are rejected (`true` previously coerced to year 1),
+  and every entry of a year-keyed dictionary is checked.
 - Regional cost multiplier auto-generation no longer logs INFO messages when
   `cost_multiplier_region_map` / `cost_multiplier_technology_map` are omitted
   alongside `regional_cost_factor_table`. Auto-generating both mappings is the
@@ -142,6 +163,9 @@ and this project adheres to Semantic Versioning.
   open and holds its first chunk, and the other sets the event only after seeing
   that signal. Both cancellation checks are exercised on every run, and the test
   now asserts the exact partial bytes each worker leaves behind for a resume.
+- Resource group site interconnection costs were previously used in whatever dollar year the
+  resource group metadata was written in, while ATB resource costs were converted to
+  `target_usd_year`. A single generator record could therefore mix dollar years.
 
 ## [0.9.0] - 2026-11-12
 

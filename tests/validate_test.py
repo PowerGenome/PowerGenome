@@ -24,6 +24,8 @@ from powergenome.validate import (
     _check_paths_exist,
     _check_region_consistency,
     _check_required_keys,
+    _check_resource_group_dollar_year,
+    _check_target_usd_year,
     _check_transmission_regions,
     _check_year_list_consistency,
     _extract_planning_periods,
@@ -290,6 +292,84 @@ class TestCheckYearListConsistency:
     def test_legacy_non_numeric_values_are_ignored(self):
         s = {"model_year": ["bad"], "model_first_planning_year": [2025]}
         assert _check_year_list_consistency(s) == []
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Phase 1 — _check_target_usd_year
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestCheckTargetUsdYear:
+    def test_unset_is_valid(self):
+        # Absence is reported by _check_required_keys.
+        assert _check_target_usd_year({}) == []
+
+    @pytest.mark.parametrize("value", [2020, "2020", 2020.0])
+    def test_integer_like_values_are_valid(self, value):
+        assert _check_target_usd_year({"target_usd_year": value}) == []
+
+    def test_year_keyed_dict_values_are_validated(self):
+        s = {"target_usd_year": {2030: 2020, "default": 2020}}
+        assert _check_target_usd_year(s) == []
+
+    @pytest.mark.parametrize("value", [True, False, "recent", 2020.5])
+    def test_invalid_value_is_an_error(self, value):
+        errors = _errors(_check_target_usd_year({"target_usd_year": value}))
+        assert len(errors) == 1
+        assert "target_usd_year" in errors[0].message
+        assert errors[0].detail
+
+    def test_year_keyed_dict_with_a_bad_value_is_an_error(self):
+        s = {"target_usd_year": {2030: 2020, "default": True}}
+        errors = _errors(_check_target_usd_year(s))
+        assert len(errors) == 1
+        assert "'default'" in errors[0].detail
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Phase 1 — _check_resource_group_dollar_year
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestCheckResourceGroupDollarYear:
+    def test_unset_is_valid(self):
+        assert _check_resource_group_dollar_year({}) == []
+
+    @pytest.mark.parametrize("value", [2017, "2017", 2017.0])
+    def test_integer_like_values_are_valid(self, value):
+        assert (
+            _check_resource_group_dollar_year({"resource_group_dollar_year": value})
+            == []
+        )
+
+    def test_year_keyed_dict_values_are_validated(self):
+        s = {"resource_group_dollar_year": {2030: 2017, "default": "2019"}}
+        assert _check_resource_group_dollar_year(s) == []
+
+    @pytest.mark.parametrize("value", [True, "recent", 2017.5])
+    def test_year_keyed_dict_with_a_bad_value_is_an_error(self, value):
+        s = {"resource_group_dollar_year": {2030: 2017, "default": value}}
+        errors = _errors(_check_resource_group_dollar_year(s))
+        assert len(errors) == 1
+        assert "resource_group_dollar_year" in errors[0].message
+        assert "'default'" in errors[0].detail
+
+    @pytest.mark.parametrize("value", [True, False])
+    def test_bool_is_an_error(self, value):
+        results = _check_resource_group_dollar_year(
+            {"resource_group_dollar_year": value}
+        )
+        errors = _errors(results)
+        assert len(errors) == 1
+        assert "resource_group_dollar_year" in errors[0].message
+
+    def test_non_numeric_value_is_an_error(self):
+        results = _check_resource_group_dollar_year(
+            {"resource_group_dollar_year": "recent"}
+        )
+        errors = _errors(results)
+        assert len(errors) == 1
+        assert "resource_group_dollar_year" in errors[0].message
 
 
 # ─────────────────────────────────────────────────────────────────────────────
