@@ -328,7 +328,11 @@ def make_load_curves(
                 if isinstance(configured_weather_year, list)
                 else [configured_weather_year]
             )
-            weather_years = [_norm_weather_year(wy) for wy in requested]
+            weather_years = (
+                _interpolation_weather_years(requested)
+                if interpolate
+                else [_norm_weather_year(wy) for wy in requested]
+            )
         else:
             per_year = {}
             for year in year_weights:
@@ -339,7 +343,9 @@ def make_load_curves(
                     """
                 available = get_data("demand", query=s)["weather_year"]
                 per_year[year] = (
-                    available.map(_norm_weather_year).dropna().unique().tolist()
+                    _interpolation_weather_years(available.tolist())
+                    if interpolate
+                    else available.map(_norm_weather_year).dropna().unique().tolist()
                 )
             weather_years = next(iter(per_year.values()))
             if interpolate:
@@ -361,10 +367,6 @@ def make_load_curves(
                         f"Demand for model year {model_year} cannot be interpolated "
                         f"without matching weather-year coverage ({coverage}). {resolution}"
                     )
-
-        if interpolate:
-            # Other hourly inputs concatenate selected weather years chronologically.
-            weather_years = sorted(set(weather_years))
 
     filters = [
         [
@@ -620,7 +622,7 @@ def _norm_weather_year(value):
     """Normalize a ``weather_year`` value for matching.
 
     ``None``/``NaN``/empty string -> ``None``, ``"all"`` (any case) -> ``"all"``,
-    numeric strings and numbers -> ``int``, anything else is returned unchanged.
+    integer strings and integral numbers -> ``int``, anything else is returned unchanged.
     """
     if value is None:
         return None
@@ -638,7 +640,23 @@ def _norm_weather_year(value):
             return value
     if isinstance(value, (int, np.integer)):
         return int(value)
+    if isinstance(value, (float, np.floating)) and value.is_integer():
+        return int(value)
     return value
+
+
+def _interpolation_weather_years(values) -> List[int]:
+    """Validate weather years and order them to match the other hourly inputs."""
+    years = set()
+    for value in values:
+        year = _norm_weather_year(value)
+        if not isinstance(year, int):
+            raise ValueError(
+                "Demand interpolation requires integer weather years in the demand "
+                f"table and `weather_year` setting; got {value!r}."
+            )
+        years.add(year)
+    return sorted(years)
 
 
 def _load_supplemental_demand(model_year: int) -> Optional[pd.DataFrame]:
@@ -906,7 +924,11 @@ def add_supplemental_demand_long(
     # the load data must be covered by a specific-year row or an "all" row.
     if has_wy_col and weather_years:
         if filter_weather_years:
-            supp = supp.loc[supp["_norm_wy"].isin([*weather_years, "all"])]
+            years = supp["_norm_wy"]
+            concrete_year = years.map(
+                lambda wy: isinstance(_norm_weather_year(wy), int)
+            )
+            supp = supp.loc[~concrete_year | years.isin(weather_years)]
         covered_years = set(
             supp.loc[~supp["_norm_wy"].astype(str).eq("all"), "_norm_wy"]
         )

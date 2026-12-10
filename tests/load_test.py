@@ -1185,7 +1185,7 @@ def test_make_load_curves_exact_year_not_interpolated(monkeypatch):
     assert list(out["R1"]) == [200.0, 200.0]
 
 
-@pytest.mark.parametrize("model_year, expected", [(2030, 100.0), (2035, 150.0)])
+@pytest.mark.parametrize("model_year, expected", [(2030, 110.0), (2035, 170.0)])
 @pytest.mark.parametrize("weather_year", [None, 2012])
 def test_make_load_curves_accepts_text_year_columns(
     monkeypatch, tmp_path, model_year, expected, weather_year
@@ -1194,16 +1194,28 @@ def test_make_load_curves_accepts_text_year_columns(
         {"year": str, "weather_year": str}
     )
     demand.to_parquet(tmp_path / "demand.parquet", index=False)
+    supplemental = pd.DataFrame(
+        {
+            "year": ["2030", "2040"],
+            "weather_year": ["2012", "2012"],
+            "region": ["R1", "R1"],
+            "time_index": ["all", "all"],
+            "load_mw": [10.0, 30.0],
+        }
+    )
+    supplemental.to_parquet(tmp_path / "supplemental.parquet", index=False)
     settings = {
         "model_year": model_year,
         "model_regions": ["R1"],
         "demand_table": "demand.parquet",
+        "supplemental_demand_table": "supplemental.parquet",
         "weather_year": weather_year,
     }
     monkeypatch.setattr(DataManager, "_instance", None)
     manager = DataManager()
     manager.initialize(settings, tmp_path)
     monkeypatch.setattr(lp_mod, "get_data", manager.get_data)
+    monkeypatch.setattr(lp_mod, "list_tables", manager.list_tables)
     try:
         out = _make_load_curves(settings)
     finally:
@@ -1259,7 +1271,10 @@ def test_make_load_curves_interpolation_requires_shared_weather_year_selection(
         _run_make_load_curves(monkeypatch, demand, model_year=2035)
 
 
-def test_make_load_curves_interpolates_shared_weather_year_with_supplement(monkeypatch):
+@pytest.mark.parametrize("extra_weather_year", [2013.0, "typo"])
+def test_make_load_curves_interpolates_shared_weather_year_with_supplement(
+    monkeypatch, extra_weather_year
+):
     demand = pd.concat(
         [
             _long_load({2012: 2, 2013: 2}, 100.0, model_year=2030),
@@ -1270,21 +1285,37 @@ def test_make_load_curves_interpolates_shared_weather_year_with_supplement(monke
     supp = pd.DataFrame(
         {
             "year": [2030, 2030, 2040],
-            "weather_year": [2012, 2013, 2012],
+            "weather_year": [2012, extra_weather_year, 2012],
             "region": ["R1"] * 3,
             "time_index": ["all"] * 3,
             "load_mw": [10.0, 1000.0, 30.0],
         }
     )
-    out = _run_make_load_curves(
-        monkeypatch,
-        demand,
+    options = dict(
         supp=supp,
         supp_cols=supp.columns.tolist(),
         model_year=2035,
         weather_year=2012,
     )
-    assert list(out["R1"]) == pytest.approx([170.0, 170.0])
+    if extra_weather_year == "typo":
+        with pytest.raises(
+            ValueError, match="supplemental demand row cites weather_year typo"
+        ):
+            _run_make_load_curves(monkeypatch, demand, **options)
+    else:
+        out = _run_make_load_curves(monkeypatch, demand, **options)
+        assert list(out["R1"]) == pytest.approx([170.0, 170.0])
+
+
+@pytest.mark.parametrize("weather_year", [None, [2012, "typo"]])
+def test_make_load_curves_interpolation_invalid_weather_year_raises(
+    monkeypatch, weather_year
+):
+    demand = _demand_by_year({2030: (100.0,), 2040: (200.0,)}, {"2012": 2, "typo": 2})
+    with pytest.raises(ValueError, match="requires integer weather years.*typo"):
+        _run_make_load_curves(
+            monkeypatch, demand, model_year=2035, weather_year=weather_year
+        )
 
 
 def test_make_load_curves_interpolation_requested_weather_year_missing(monkeypatch):
