@@ -561,6 +561,162 @@ def add_resource_tags(
     return _df
 
 
+def find_unmatched_regional_tags(
+    df: pd.DataFrame,
+    regional_tag_values: Dict[str, Dict[str, Dict[str, Any]]],
+) -> Tuple[List[str], Dict[str, List[str]]]:
+    """Find ``regional_tag_values`` entries that do not tag any resource.
+
+    Keys are matched the same way as in :func:`add_resource_tags`: ``_`` is removed
+    from the key and from each resource's ``technology``, then the key is searched
+    for as a case-insensitive substring.
+
+    A technology key is unmatched when it tags no resource in any of the regions it
+    is listed under. Settings often repeat one technology list in every region, so a
+    key that tags resources in some regions but not others is not reported.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        All resources, with the columns "technology" and "region".
+    regional_tag_values : Dict[str, Dict[str, Dict[str, Any]]]
+        Mapping of region -> tag column -> technology key -> value.
+
+    Returns
+    -------
+    Tuple[List[str], Dict[str, List[str]]]
+        Regions in ``regional_tag_values`` that have no resources, and a mapping of
+        each unmatched technology key to the tag columns it is listed under. Keys
+        listed only under regions with no resources are not included.
+    """
+    if not regional_tag_values or df.empty:
+        return [], {}
+
+    technology = df["technology"].astype(str).str.replace("_", "", regex=False)
+    df_regions = set(df["region"])
+    missing_regions = sorted(
+        str(region) for region in regional_tag_values if region not in df_regions
+    )
+
+    # For each technology key, the regions where it tags at least one resource.
+    tagged_regions: Dict[str, set] = {}
+    listed_tags: Dict[str, set] = {}
+    matched_keys = set()
+    for region, regional_tags in regional_tag_values.items():
+        if region not in df_regions:
+            continue
+        for tag_col, tech_values in (regional_tags or {}).items():
+            for tech in tech_values or {}:
+                tech = str(tech)
+                if tech not in tagged_regions:
+                    mask = technology.str.contains(
+                        tech.replace("_", ""), case=False, regex=False, na=False
+                    )
+                    tagged_regions[tech] = set(df.loc[mask, "region"])
+                listed_tags.setdefault(tech, set()).add(str(tag_col))
+                if region in tagged_regions[tech]:
+                    matched_keys.add(tech)
+
+    unmatched = {
+        tech: sorted(tags)
+        for tech, tags in sorted(listed_tags.items())
+        if tech not in matched_keys
+    }
+    return missing_regions, unmatched
+
+
+def _without_capacity_reserve_tags(
+    settings: dict,
+) -> Dict[str, Dict[str, Dict[str, Any]]]:
+    """Return ``regional_tag_values`` without the entries that
+    ``expand_capacity_reserve_values`` copied from ``capacity_reserve_values``.
+
+    ``capacity_reserve_values`` is usually a list of every technology that could
+    earn reserve credit, so many of its keys match nothing in a given case. Only the
+    entries a user wrote in ``regional_tag_values`` are worth checking.
+    """
+    regional_tag_values = settings.get("regional_tag_values") or {}
+    reserve_values = settings.get("capacity_reserve_values") or {}
+    reserve_regions = settings.get("regional_capacity_reserves") or {}
+    if not reserve_values or not reserve_regions:
+        return regional_tag_values
+
+    if all(isinstance(v, dict) for v in reserve_values.values()):
+        generated = {
+            (str(tag), str(tech))
+            for tag, techs in reserve_values.items()
+            for tech in techs or {}
+        }
+    else:
+        generated = {
+            (str(tag), str(tech)) for tag in reserve_regions for tech in reserve_values
+        }
+
+    filtered = {}
+    for region, regional_tags in regional_tag_values.items():
+        filtered[region] = {
+            tag_col: {
+                tech: value
+                for tech, value in (tech_values or {}).items()
+                if (str(tag_col), str(tech)) not in generated
+            }
+            for tag_col, tech_values in (regional_tags or {}).items()
+        }
+    return filtered
+
+
+# Messages already logged by warn_unmatched_regional_tags. Each case and planning
+# period builds its generators separately; most share the same regional tags, so
+# a repeated message would add nothing.
+_reported_unmatched_tag_warnings: set = set()
+
+
+def warn_unmatched_regional_tags(
+    df: pd.DataFrame,
+    regional_tag_values: Dict[str, Dict[str, Dict[str, Any]]],
+) -> Optional[str]:
+    """Log one warning that lists every ``regional_tag_values`` entry that tags no
+    resource.
+
+    A message identical to one already logged in this process is not repeated.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        All resources (existing and new-build), with the columns "technology" and
+        "region".
+    regional_tag_values : Dict[str, Dict[str, Dict[str, Any]]]
+        Mapping of region -> tag column -> technology key -> value.
+
+    Returns
+    -------
+    Optional[str]
+        The warning message, or None if every entry tags a resource.
+    """
+    missing_regions, unmatched = find_unmatched_regional_tags(df, regional_tag_values)
+    if not missing_regions and not unmatched:
+        return None
+
+    lines = [
+        "Some 'regional_tag_values' entries do not tag any resource, so those "
+        "resources keep the default tag value. A key tags a resource when it is a "
+        "case-insensitive substring of the resource's technology name after '_' is "
+        "removed from both. New-build names have the form "
+        "'<technology>_<tech_detail>_<cost_case>'."
+    ]
+    if missing_regions:
+        lines.append(f"  Regions with no resources: {missing_regions}")
+    if unmatched:
+        lines.append("  Technology keys that match no resource in their regions:")
+        lines.extend(f"    '{tech}' (tags: {tags})" for tech, tags in unmatched.items())
+    message = "\n".join(lines)
+
+    if message not in _reported_unmatched_tag_warnings:
+        _reported_unmatched_tag_warnings.add(message)
+        logger.warning(message)
+    return message
+
+
 def add_fuel_labels(df, fuel_prices, settings):
     """Add a Fuel column with the approproriate regional fuel for each generator type
 
@@ -2684,6 +2840,9 @@ class GeneratorClusters:
 
         self.all_resources = pd.concat(
             [self.existing_resources, self.new_resources], ignore_index=True, sort=False
+        )
+        warn_unmatched_regional_tags(
+            self.all_resources, _without_capacity_reserve_tags(self.settings)
         )
 
         # Add CO2 pipeline and disposal costs from file

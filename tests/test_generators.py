@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import powergenome.generators as generators_module
 from powergenome.database import initialize_data_manager
 from powergenome.generators import (
     GeneratorClusters,
@@ -20,11 +21,13 @@ from powergenome.generators import (
     create_resource_label,
     energy_storage_mwh,
     fill_num_regional_clusters,
+    find_unmatched_regional_tags,
     group_technologies,
     label_retired_gens,
     label_small_hydro,
     startup_fuel,
     startup_nonfuel_costs,
+    warn_unmatched_regional_tags,
 )
 from powergenome.GenX import check_retirement_budget
 from powergenome.settings import Settings, resolve_settings_to_year
@@ -127,6 +130,124 @@ def test_add_resource_tags():
     )
     assert "tag1" in out.columns and "tag2" in out.columns
     assert out.loc[0, "tag2"] == 3
+
+
+@pytest.fixture
+def tag_resources():
+    return pd.DataFrame(
+        {
+            "technology": [
+                "LandbasedWind_Class3_Moderate_",
+                "UtilityPV_Class1_Moderate_",
+                "Nuclear",
+                "LandbasedWind_Class3_Moderate_",
+            ],
+            "region": ["NY", "NY", "NY", "PJM"],
+        }
+    )
+
+
+@pytest.fixture
+def clear_reported_tag_warnings(monkeypatch):
+    monkeypatch.setattr(generators_module, "_reported_unmatched_tag_warnings", set())
+
+
+def test_find_unmatched_regional_tags(tag_resources):
+    regional_tag_values = {
+        "NY": {
+            "ESR_1": {
+                "LandbasedWind Class3": 1,  # space is not ignored: no match
+                "UtilityPV_Class1": 1,
+                "nuclear": 1,
+            },
+            "ESR_2": {"LandbasedWind Class3": 1, "Geothermal": 1},
+        },
+        # Matches in NY but not PJM; listed in both, so it is not reported.
+        "PJM": {"ESR_2": {"UtilityPV_Class1": 1}},
+        # Region with no resources; its keys are not checked.
+        "ERCOT": {"ESR_3": {"OffshoreWind": 1}},
+    }
+
+    missing, unmatched = find_unmatched_regional_tags(
+        tag_resources, regional_tag_values
+    )
+
+    assert missing == ["ERCOT"]
+    assert unmatched == {
+        "Geothermal": ["ESR_2"],
+        "LandbasedWind Class3": ["ESR_1", "ESR_2"],
+    }
+
+
+def test_find_unmatched_regional_tags_all_matched(tag_resources):
+    regional_tag_values = {
+        "NY": {"ESR_1": {"LandbasedWind_Class3": 1, "utilitypv": 1}},
+        "PJM": {"ESR_1": {"LandbasedWind_Class3": 1}},
+    }
+    assert find_unmatched_regional_tags(tag_resources, regional_tag_values) == (
+        [],
+        {},
+    )
+    assert find_unmatched_regional_tags(tag_resources, {}) == ([], {})
+
+
+def test_warn_unmatched_regional_tags_logs_once(
+    tag_resources, clear_reported_tag_warnings, caplog
+):
+    regional_tag_values = {
+        "NY": {
+            "ESR_1": {"LandbasedWind Class3": 1, "UtilityPV Class1": 1},
+            "ESR_2": {"LandbasedWind Class3": 1},
+        },
+        "ERCOT": {"ESR_3": {"OffshoreWind": 1}},
+    }
+
+    with caplog.at_level(logging.WARNING, logger="powergenome.generators"):
+        message = warn_unmatched_regional_tags(tag_resources, regional_tag_values)
+        # Another planning period with the same settings adds no warning.
+        warn_unmatched_regional_tags(tag_resources, regional_tag_values)
+
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert warnings[0].getMessage() == message
+    assert "['ERCOT']" in message
+    assert "'LandbasedWind Class3' (tags: ['ESR_1', 'ESR_2'])" in message
+    assert "'UtilityPV Class1' (tags: ['ESR_1'])" in message
+
+
+def test_warn_unmatched_regional_tags_silent_when_all_match(
+    tag_resources, clear_reported_tag_warnings, caplog
+):
+    with caplog.at_level(logging.WARNING, logger="powergenome.generators"):
+        message = warn_unmatched_regional_tags(
+            tag_resources, {"NY": {"ESR_1": {"LandbasedWind_Class3": 1}}}
+        )
+    assert message is None
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    "capacity_reserve_values",
+    [
+        {"Petroleum Coke": 0.9, "LandbasedWind": 0.8},
+        {"CapRes_1": {"Petroleum Coke": 0.9, "LandbasedWind": 0.8}},
+    ],
+)
+def test_capacity_reserve_tags_are_not_checked(capacity_reserve_values):
+    settings = {
+        "capacity_reserve_values": capacity_reserve_values,
+        "regional_capacity_reserves": {"CapRes_1": {"NY": 0.15}},
+        "regional_tag_values": {
+            "NY": {
+                "CapRes_1": {"Petroleum Coke": 0.9, "LandbasedWind": 0.8},
+                "ESR_1": {"Petroleum Coke": 1},
+            }
+        },
+    }
+
+    filtered = generators_module._without_capacity_reserve_tags(settings)
+
+    assert filtered == {"NY": {"CapRes_1": {}, "ESR_1": {"Petroleum Coke": 1}}}
 
 
 def test_add_fuel_labels():
