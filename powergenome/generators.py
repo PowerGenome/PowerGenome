@@ -36,6 +36,7 @@ from powergenome.GenX import (
     add_co2_costs_to_o_m,
     add_misc_gen_values,
     cap_retire_within_period,
+    check_existing_storage_duration,
     check_resource_tags,
     floor_retirement_requirements,
     hydro_energy_to_power,
@@ -2730,6 +2731,7 @@ class GeneratorClusters:
                 self.all_resources,
                 # self.settings,
             )
+            .pipe(check_existing_storage_duration)
             .pipe(
                 hydro_energy_to_power,
                 self.settings.get("hydro_factor"),
