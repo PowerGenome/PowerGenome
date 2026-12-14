@@ -2079,6 +2079,7 @@ class GeneratorClusters:
         self.cluster_builder = build_resource_clusters(
             self.settings.get("RESOURCE_GROUPS"),
             self.settings.get("RESOURCE_GROUP_PROFILES"),
+            self.settings.get("zone_set"),
         )
 
         self.fuel_prices = fetch_fuel_prices(

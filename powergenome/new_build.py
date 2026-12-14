@@ -7,7 +7,7 @@ import copy
 import logging
 import operator
 from pathlib import Path
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import pandas as pd
 from joblib import Parallel, delayed
@@ -17,8 +17,11 @@ from powergenome.cluster.renewables import (
     calc_cluster_values,
     modify_renewable_group,
 )
-from powergenome.database import get_data
-from powergenome.financials import investment_cost_calculator
+from powergenome.database import ensure_data_manager, get_data, get_data_manager_config
+from powergenome.financials import (
+    adjust_interconnect_dollar_year,
+    investment_cost_calculator,
+)
 from powergenome.params import DATA_PATHS, SETTINGS, build_resource_clusters
 from powergenome.price_adjustment import inflation_price_adjustment
 from powergenome.resource_clusters import (
@@ -1013,6 +1016,9 @@ def build_new_resources(
         logger.info(
             f"Adding renewable resource clusters using {clustering_jobs} parallel jobs."
         )
+        # Worker processes don't share this process's DataManager (its DuckDB
+        # connection can't be pickled), so send them the config to rebuild it.
+        data_manager_config = get_data_manager_config()
         df_list = Parallel(n_jobs=clustering_jobs)(
             delayed(parallel_region_renewables)(
                 parallel_settings,
@@ -1024,6 +1030,7 @@ def build_new_resources(
                 worker_cluster_builder,
                 cache_results=cache_results,
                 use_cache=use_cache,
+                data_manager_config=data_manager_config,
             )
             for region in regions
         )
@@ -1058,6 +1065,7 @@ def parallel_region_renewables(
     cluster_builder: ClusterBuilder = None,
     cache_results: bool = False,
     use_cache: bool = False,
+    data_manager_config: Optional[Dict[str, Any]] = None,
 ) -> pd.DataFrame:
     """Wrapper function to run regional capex and add renewable clusters in parallel
 
@@ -1081,6 +1089,9 @@ def parallel_region_renewables(
         Whether to cache renewable clustering results. Default is False.
     use_cache : bool
         Whether to use cached renewable clustering results. Default is False.
+    data_manager_config : Optional[Dict[str, Any]]
+        Output of ``get_data_manager_config()`` from the parent process. Used to
+        initialize the DataManager when this runs in a worker process. Default is None.
 
     Returns
     -------
@@ -1088,6 +1099,7 @@ def parallel_region_renewables(
         New-build resources in a single region. Includes the regionally corrected cost
         and renewable resource clusters as specified by the user.
     """
+    ensure_data_manager(data_manager_config)
     _df = new_gen_df.copy()
     _df["region"] = region
     _df = regional_capex_multiplier(
@@ -1111,7 +1123,7 @@ def parallel_region_renewables(
 
 
 def load_resource_group_data(
-    rg: ResourceGroup, cache=True
+    rg: ResourceGroup, cache=True, settings: dict = None
 ) -> Tuple[pd.DataFrame, Union[pd.Series, None]]:
     """Load metadata for the specified resource group.
 
@@ -1119,12 +1131,21 @@ def load_resource_group_data(
     interconnection cost, etc. If the resource group has the attribute "site_map", then
     a mapping of site IDs to generation profile IDs is also returned.
 
+    Interconnection costs (``interconnect_capex_mw`` and ``interconnect_annuity``) are
+    converted to ``target_usd_year`` when the metadata has a ``dollar_year`` column or
+    the settings include ``resource_group_dollar_year``. Without either, the values are
+    left in their original dollar year and a warning is logged.
+
     Parameters
     ----------
     rg : ResourceGroup
         A resource group object
     cache : bool, optional
         A flag indicating whether to cache the data, by default True
+    settings : dict, optional
+        User-defined parameters. ``target_usd_year`` is the dollar year that costs are
+        converted to and ``resource_group_dollar_year`` is the fallback dollar year of
+        the metadata when it has no ``dollar_year`` column.
 
     Returns
     -------
@@ -1132,12 +1153,18 @@ def load_resource_group_data(
         A tuple of the metadata dataframe and the site map as a Series with site ID as
         the index
     """
-    data = rg.metadata.read(cache=cache)
+    data = rg.metadata.read(cache=cache).copy()
     data.columns = snake_case_col(data.columns)
     if "metro_region" in data.columns and "region" not in data.columns:
         data["region"] = data.loc[:, "metro_region"]
     if "cpa_mw" in data.columns and "capacity_mw" not in data.columns:
         data["capacity_mw"] = data.loc[:, "cpa_mw"]
+    settings = settings or {}
+    data = adjust_interconnect_dollar_year(
+        data,
+        target_usd_year=settings.get("target_usd_year"),
+        fallback_dollar_year=settings.get("resource_group_dollar_year"),
+    )
     data = data.loc[data["capacity_mw"] > 0, :]
     if rg.group.get("profiles"):
         profile_path = Path(rg.group["profiles"])
@@ -1184,6 +1211,52 @@ def flatten_cluster_def(
         detail_suffix += f"{scenario}_"
 
     return detail_suffix
+
+
+def _resource_cluster_cache_names(
+    region: str,
+    technology: str,
+    detail_suffix: str,
+    utc_offset: Union[int, float],
+    weather_year: Union[int, str],
+    data_file_hash: str,
+    target_usd_year: Union[int, None] = None,
+    resource_group_dollar_year: Union[int, None] = None,
+    zone_set: Union[str, None] = None,
+) -> Tuple[str, str]:
+    """Return the descriptive cache name and its hash for a renewables cluster.
+
+    The target dollar year and the fallback resource group dollar year are part of
+    the key because interconnection costs from the resource group metadata are
+    converted to the target year before aggregating sites into clusters. A per-row
+    ``dollar_year`` column is covered by ``data_file_hash``. A zone set changes which
+    metadata rows a region name selects.
+
+    Costs are not converted without ``target_usd_year``, and zone sets are optional,
+    so each suffix is left out when unset. With neither set, the key matches the one
+    used before these settings existed and existing caches stay valid.
+
+    Returns
+    -------
+    Tuple[str, str]
+        The name written to ``hash_map.csv`` and the hash used for cache filenames.
+    """
+    year_suffix = (
+        f"_usd{target_usd_year}_rgusd{resource_group_dollar_year}"
+        if target_usd_year is not None
+        else ""
+    )
+    zone_set_suffix = f"_zone_set{zone_set}" if zone_set else ""
+    name = (
+        f"{region}_{technology}_{detail_suffix}_UTC{utc_offset}{year_suffix}"
+        f"_file_{data_file_hash}{zone_set_suffix}"
+    )
+    unique_hash = hash_string_sha256(
+        f"{region}_{technology}_{detail_suffix}_UTC{utc_offset}"
+        f"_weather_year{weather_year}{year_suffix}_file_{data_file_hash}"
+        f"{zone_set_suffix}"
+    )
+    return name, unique_hash
 
 
 def add_renewables_clusters(
@@ -1235,7 +1308,9 @@ def add_renewables_clusters(
     """
     if not cluster_builder:
         cluster_builder = build_resource_clusters(
-            settings.get("RESOURCE_GROUPS"), settings.get("RESOURCE_GROUP_PROFILES")
+            settings.get("RESOURCE_GROUPS"),
+            settings.get("RESOURCE_GROUP_PROFILES"),
+            settings.get("zone_set"),
         )
     if not df["technology"].is_unique:
         raise ValueError(
@@ -1343,8 +1418,16 @@ def add_renewables_clusters(
         else:
             data_file_hash = "no_data"
 
-        unique_hash = hash_string_sha256(
-            f"{region}_{technology}_{detail_suffix}_UTC{settings.get('utc_offset', 0)}_weather_year{settings.get('weather_year','all')}_file_{data_file_hash}"
+        cache_name, unique_hash = _resource_cluster_cache_names(
+            region=region,
+            technology=technology,
+            detail_suffix=detail_suffix,
+            utc_offset=settings.get("utc_offset", 0),
+            weather_year=settings.get("weather_year", "all"),
+            data_file_hash=data_file_hash,
+            target_usd_year=settings.get("target_usd_year"),
+            resource_group_dollar_year=settings.get("resource_group_dollar_year"),
+            zone_set=settings.get("zone_set"),
         )
         cache_cluster_fn = unique_hash + "_cluster_data.parquet"
         cache_site_assn_fn = unique_hash + "_site_assn.parquet"
@@ -1372,7 +1455,7 @@ def add_renewables_clusters(
                     "profiles_sha256",
                 ],
                 new_row=[
-                    f"{region}_{technology}_{detail_suffix}_UTC{settings.get('utc_offset', 0)}_file_{data_file_hash}",
+                    cache_name,
                     unique_hash,
                     str(metadata_path),
                     str(profiles_path),
@@ -1405,7 +1488,7 @@ def add_renewables_clusters(
                         f"Parameters match multiple resource groups: {meta}"
                     )
                 renew_data, site_map = load_resource_group_data(
-                    resource_groups[0], cache=False
+                    resource_groups[0], cache=False, settings=settings
                 )
                 logger.debug(f"Loaded resource group data from {resource_groups[0]}")
                 data = assign_site_cluster(
@@ -1460,6 +1543,8 @@ def add_renewables_clusters(
                         existing=False,
                         utc_offset=settings.get("utc_offset", 0),
                         weather_year=settings.get("weather_year"),
+                        target_usd_year=settings.get("target_usd_year"),
+                        dollar_year=settings.get("resource_group_dollar_year"),
                     )
                     .rename(columns={"capacity_mw": "Max_Cap_MW"})
                     .assign(technology=technology, region=region)

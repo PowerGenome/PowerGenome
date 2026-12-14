@@ -58,6 +58,7 @@ SETTINGS["RESOURCE_GROUP_PROFILES"] = os.environ.get("RESOURCE_GROUP_PROFILES")
 def build_resource_clusters(
     group_path: Union[str, Path, List[Union[str, Path]]] = None,
     profile_path: Union[str, Path, List[Union[str, Path]]] = None,
+    zone_set: str = None,
 ) -> ClusterBuilder:
     if not group_path:
         group_path = SETTINGS.get("RESOURCE_GROUPS")
@@ -78,5 +79,5 @@ def build_resource_clusters(
             for json_file in Path(gp, ".").glob("**/*.json")
             if not is_resource_group_manifest(json_file)
         ]
-        cluster_builder = ClusterBuilder.from_json(json_paths, profile_path)
+        cluster_builder = ClusterBuilder.from_json(json_paths, profile_path, zone_set)
     return cluster_builder
