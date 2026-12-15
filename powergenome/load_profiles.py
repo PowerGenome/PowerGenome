@@ -655,7 +655,10 @@ def _sorted_weather_years(values) -> list:
     """
     years = {_norm_weather_year(v) for v in values}
     years.discard(None)
-    return sorted(years, key=lambda y: (not isinstance(y, int), y if isinstance(y, int) else 0, str(y)))
+    return sorted(
+        years,
+        key=lambda y: (not isinstance(y, int), y if isinstance(y, int) else 0, str(y)),
+    )
 
 
 def _interpolation_weather_years(values) -> List[int]:
