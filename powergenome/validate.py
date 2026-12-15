@@ -288,6 +288,67 @@ def _check_year_list_consistency(settings: dict) -> List[ValidationResult]:
     return results
 
 
+def _is_integer_year(value: Any) -> bool:
+    """True if ``value`` is an integer-like year; ``bool`` is not a year."""
+    # bool is a subclass of int, so float(True) would otherwise pass as year 1.
+    if isinstance(value, bool):
+        return False
+    try:
+        return float(value).is_integer()
+    except (TypeError, ValueError):
+        return False
+
+
+def _integer_year_errors(
+    settings: dict, key: str, message: str
+) -> List[ValidationResult]:
+    """ERROR for each value of ``key`` that is not an integer year.
+
+    Year-keyed dictionaries are resolved to scalars later, but every value in them must
+    be an integer year. Unset settings are handled by other checks.
+    """
+    value = settings.get(key)
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        entries = list(value.items())
+    else:
+        entries = [(None, value)]
+
+    results = []
+    for sub_key, entry in entries:
+        if _is_integer_year(entry):
+            continue
+        detail = f"Got {entry!r} ({type(entry).__name__})"
+        if sub_key is not None:
+            detail += f" for key {sub_key!r}"
+        results.append(_err(key, message, detail=detail))
+    return results
+
+
+def _check_target_usd_year(settings: dict) -> List[ValidationResult]:
+    """ERROR if ``target_usd_year`` is not an integer year.
+
+    Absence is reported separately by ``_check_required_keys``.
+    """
+    return _integer_year_errors(
+        settings, "target_usd_year", "'target_usd_year' must be an integer year"
+    )
+
+
+def _check_resource_group_dollar_year(settings: dict) -> List[ValidationResult]:
+    """ERROR if ``resource_group_dollar_year`` is not an integer year.
+
+    The setting is the fallback dollar year of resource group site metadata, used to
+    convert interconnection costs to ``target_usd_year``.
+    """
+    return _integer_year_errors(
+        settings,
+        "resource_group_dollar_year",
+        "'resource_group_dollar_year' must be an integer year",
+    )
+
+
 def _check_paths_exist(settings: dict) -> List[ValidationResult]:
     """ERROR if configured file-system paths do not exist."""
     results = []
@@ -541,6 +602,8 @@ def _check_fuel_consistency(settings: dict) -> List[ValidationResult]:
 _PHASE1_CHECKS = [
     _check_required_keys,
     _check_year_list_consistency,
+    _check_target_usd_year,
+    _check_resource_group_dollar_year,
     _check_paths_exist,
     _check_region_consistency,
     _check_model_tag_coverage,
@@ -808,6 +871,24 @@ def _check_new_resource_cost_years(settings: dict, dm: Any) -> List[ValidationRe
     except Exception:
         pass
 
+    # Compare keys as text, like new_build.fetch_resource_costs(), so quoted and
+    # unquoted settings values match the same table rows (e.g. tech_detail 1).
+    key_cols = ["technology", "tech_detail", "cost_case"]
+    for col in key_cols:
+        cost_df[col] = cost_df[col].astype(str).where(cost_df[col].notna(), None)
+
+    # Index the table once instead of masking all ~1M cost rows per resource.
+    years_by_resource: Dict[Tuple[str, str, str], set] = {}
+    for key, years in cost_df.dropna(subset=["basis_year"]).groupby(
+        key_cols, sort=False, observed=True
+    )["basis_year"]:
+        years_by_resource[key] = set(years)
+
+    period_ranges = [
+        (first_year, end_year, set(range(first_year, end_year + 1)))
+        for first_year, end_year in planning_periods
+    ]
+
     no_overlap: List[str] = []
     for resource in new_resources:
         if not isinstance(resource, (list, tuple)) or len(resource) < 3:
@@ -818,14 +899,7 @@ def _check_new_resource_cost_years(settings: dict, dm: Any) -> List[ValidationRe
             str(resource[2]),
         )
 
-        available_years: set = set(
-            cost_df.loc[
-                (cost_df["technology"] == technology)
-                & (cost_df["tech_detail"] == tech_detail)
-                & (cost_df["cost_case"] == cost_case),
-                "basis_year",
-            ].dropna()
-        )
+        available_years = years_by_resource.get((technology, tech_detail, cost_case))
 
         if not available_years:
             no_overlap.append(
@@ -834,8 +908,7 @@ def _check_new_resource_cost_years(settings: dict, dm: Any) -> List[ValidationRe
             )
             continue
 
-        for first_year, end_year in planning_periods:
-            period_range = set(range(first_year, end_year + 1))
+        for first_year, end_year, period_range in period_ranges:
             if period_range.isdisjoint(available_years):
                 available_sample = sorted(available_years)[:5]
                 ellipsis = "…" if len(available_years) > 5 else ""

@@ -26,16 +26,14 @@ from powergenome.GenX import (  # add_co2_costs_to_o_m,; add_misc_gen_values,; c
     create_regional_cap_res,
     max_cap_req,
     min_cap_req,
-    network_line_loss,
     network_max_reinforcement,
-    network_reinforcement_cost,
     process_genx_data,
     process_genx_data_old_format,
     reduce_time_domain,
     round_col_values,
     set_int_cols,
 )
-from powergenome.load_profiles import make_final_load_curves
+from powergenome.load_profiles import make_final_load_curves, make_pre_dg_load_curves
 from powergenome.macro_inputs import MacroCaseBuilder
 from powergenome.settings import (
     Settings,
@@ -183,13 +181,28 @@ def parse_command_line(argv):
             "cases will be used."
         ),
     )
-    parser.add_argument(
+    multi_period_group = parser.add_mutually_exclusive_group()
+    multi_period_group.add_argument(
         "-mp",
         "--multi-period",
         dest="multi_period",
-        action="store_false",
-        help=("Use multi-period output format."),
+        action="store_true",
+        help=(
+            "Format inputs for multi-stage modeling in GenX (default). Use "
+            "--no-multi-period to omit multi-period retirement requirements and "
+            "multi-stage transmission fields."
+        ),
     )
+    multi_period_group.add_argument(
+        "--no-multi-period",
+        dest="multi_period",
+        action="store_false",
+        help=(
+            "Omit multi-period retirement requirements (Min_Retired_*) and "
+            "multi-stage transmission fields. Planning years are unaffected."
+        ),
+    )
+    parser.set_defaults(multi_period=True)
     parser.add_argument(
         "--macro",
         dest="macro",
@@ -250,6 +263,11 @@ def main(**kwargs):
 
     cwd = Path.cwd()
 
+    # Windows shells do not expand '~' for native commands, and quoting it
+    # prevents expansion on POSIX shells, so expand CLI paths here.
+    args.settings_file = str(Path(args.settings_file).expanduser())
+    args.results_folder = str(Path(args.results_folder).expanduser())
+
     out_folder = cwd / args.results_folder
     out_folder.mkdir(exist_ok=True)
 
@@ -280,8 +298,8 @@ def main(**kwargs):
 
     if not args.multi_period:
         logger.info(
-            "As of version 0.6.2 the --multi-period/-mp flag can be used to format inputs "
-            "for multi-stage modeling in GenX."
+            "Multi-period output is disabled (--no-multi-period). Scheduled retirement "
+            "requirements and multi-stage transmission fields will be omitted."
         )
 
     logger.info("Reading settings file")
@@ -462,11 +480,17 @@ def main(**kwargs):
 
                 case_year_data = {}
                 case_period = scenario_settings_obj["case_period"]
+                gross_demand = (
+                    make_pre_dg_load_curves(settings=scenario_settings_obj)
+                    if args.load
+                    else None
+                )
                 if args.gens:
                     gc = GeneratorClusters(
                         current_gens=args.current_gens,
                         sort_gens=args.sort_gens,
                         multi_period=args.multi_period,
+                        gross_demand=gross_demand,
                         # Only periods after the first one retire capacity that a
                         # previous period made available. The flag used to track the
                         # first *iteration* of this loop, which is not the first
@@ -497,7 +521,10 @@ def main(**kwargs):
                     case_year_data["fuels"] = fuels
 
                 if args.load:
-                    load = make_final_load_curves()
+                    load = make_final_load_curves(
+                        settings=scenario_settings_obj,
+                        load_curves_before_dg=gross_demand,
+                    )
                     load.columns = "Demand_MW_z" + load.columns.map(
                         scenario_settings_obj["zone_num_map"]
                     )
@@ -607,7 +634,9 @@ def main(**kwargs):
                     macro_root = case_folder.parent.parent
                     writer = macro_writers.get(macro_root)
                     if writer is None:
-                        writer = MacroCaseBuilder(macro_root)
+                        writer = MacroCaseBuilder(
+                            macro_root, multi_period=args.multi_period
+                        )
                         macro_writers[macro_root] = writer
                     writer.add_stage(
                         scenario_settings_obj["case_period"],

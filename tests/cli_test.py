@@ -89,7 +89,7 @@ class TestParseCommandLine:
         assert args.case_id is None
         assert (
             args.multi_period is True
-        )  # Default is True, becomes False when flag is used
+        )  # Multi-period output is on unless --no-multi-period is used
         assert args.macro is False  # Macro output is opt-in
         assert args.genx is False  # GenX is the default in main(); flag is explicit
         assert args.no_genx is False
@@ -213,15 +213,20 @@ class TestParseCommandLine:
         args = parse_command_line(argv)
         assert args.case_id == ["single_case"]
 
-    def test_multi_period_flag(self):
-        """Test the --multi-period flag."""
-        argv = ["script_name", "-mp"]
-        args = parse_command_line(argv)
-        assert args.multi_period is False
+    def test_multi_period_flags(self):
+        """Test the explicit multi-period enable/disable flags."""
+        assert parse_command_line(["script_name"]).multi_period is True
+        assert (
+            parse_command_line(["script_name", "--multi-period"]).multi_period is True
+        )
+        assert parse_command_line(["script_name", "-mp"]).multi_period is True
+        assert (
+            parse_command_line(["script_name", "--no-multi-period"]).multi_period
+            is False
+        )
 
-        argv = ["script_name", "--multi-period"]
-        args = parse_command_line(argv)
-        assert args.multi_period is False
+        with pytest.raises(SystemExit):
+            parse_command_line(["script_name", "--multi-period", "--no-multi-period"])
 
     def test_combined_arguments(self):
         """Test parsing multiple arguments together."""
@@ -249,7 +254,7 @@ class TestParseCommandLine:
         assert args.transmission is True
         assert args.sort_gens is True
         assert args.case_id == ["case1", "case2"]
-        assert args.multi_period is False
+        assert args.multi_period is True
 
 
 class TestResolveOutputFormats:
@@ -343,6 +348,64 @@ class TestResolveOutputFormats:
 class TestMainFunction:
     """Test the main function execution flow."""
 
+    def test_no_multi_period_keeps_legacy_macro_line_limits_for_both_years(
+        self, tmp_path, monkeypatch
+    ):
+        settings_path = tmp_path / "settings.yml"
+        settings_path.write_text(
+            "data_location: .\n"
+            "model_regions: [R1, R2]\n"
+            "model_periods: [[2026, 2030], [2031, 2040]]\n"
+            "tx_expansion_per_period: 0.5\n"
+        )
+        network = pd.DataFrame(
+            {
+                "Network_Lines": [1],
+                "transmission_path_name": ["R1_to_R2"],
+                "start_region": ["R1"],
+                "dest_region": ["R2"],
+                "Line_Max_Flow_MW": [100.0],
+            }
+        )
+        output = tmp_path / "results"
+        monkeypatch.setattr(
+            "powergenome.run_powergenome.sys.argv",
+            [
+                "run_powergenome",
+                "-sf",
+                str(settings_path),
+                "-rf",
+                str(output),
+                "--macro",
+                "--no-genx",
+                "--no-gens",
+                "--no-load",
+                "--no-multi-period",
+            ],
+        )
+        with (
+            patch("powergenome.run_powergenome.initialize_data_manager"),
+            patch("powergenome.run_powergenome.update_data_manager"),
+            patch("powergenome.run_powergenome.load_tx_costs"),
+            patch(
+                "powergenome.run_powergenome.agg_transmission_constraints",
+                side_effect=lambda **_: network.copy(),
+            ),
+            patch(
+                "powergenome.run_powergenome.insert_tx_costs",
+                side_effect=lambda frame, **_: frame,
+            ),
+        ):
+            main()
+
+        for period in (1, 2):
+            lines = pd.read_csv(
+                output / "assets" / f"assets_{period}" / "powerlines.csv"
+            )
+            assert lines["max_capacity"].tolist() == [150.0]
+            assert "max_new_capacity" not in lines
+            assert "transmission_constraints--MaxNewCapacityConstraint" not in lines
+
     @patch("powergenome.run_powergenome.sys.argv", ["script_name"])
     @patch("powergenome.run_powergenome.Settings")
     @patch("powergenome.run_powergenome.initialize_data_manager")
@@ -389,6 +452,56 @@ class TestMainFunction:
         # Verify initialization calls
         mock_settings_class.assert_called_once_with(config_path=str(test_settings_path))
         mock_init_dm.assert_called_once_with(mock_settings, "test_data.db")
+
+    @patch("powergenome.run_powergenome.sys.argv", ["script_name"])
+    @patch("powergenome.run_powergenome.Settings")
+    @patch("powergenome.run_powergenome.initialize_data_manager")
+    @patch("powergenome.run_powergenome.build_scenario_settings")
+    def test_main_expands_tilde_cli_paths(
+        self,
+        mock_build_scenario,
+        mock_init_dm,
+        mock_settings_class,
+        test_scenario_definitions_path,
+        tmp_path,
+        monkeypatch,
+    ):
+        """`~` in --settings_file/--results_folder works regardless of shell."""
+        home = tmp_path / "home"
+        (home / "study" / "settings").mkdir(parents=True)
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+
+        mock_settings = MagicMock()
+        mock_settings.__getitem__.side_effect = lambda key: {
+            "data_location": "test_data.db",
+            "input_folder": str(test_scenario_definitions_path.parent),
+            "scenario_definitions_fn": test_scenario_definitions_path.name,
+            "model_year": [2030],
+            "model_first_planning_year": [2025],
+        }.get(key)
+        mock_settings.get.side_effect = lambda key, default=None: {
+            "data_location": "test_data.db",
+            "input_folder": str(test_scenario_definitions_path.parent),
+            "scenario_definitions_fn": test_scenario_definitions_path.name,
+            "model_year": [2030],
+            "model_first_planning_year": [2025],
+        }.get(key, default)
+        mock_settings_class.return_value = mock_settings
+        mock_build_scenario.return_value = {}
+
+        with patch("pandas.read_csv") as mock_read_csv:
+            mock_read_csv.return_value = pd.read_csv(test_scenario_definitions_path)
+            with patch("shutil.copytree"):
+                main(
+                    settings_file="~/study/settings",
+                    results_folder="~/tilde_results",
+                )
+
+        mock_settings_class.assert_called_once_with(
+            config_path=str(home / "study" / "settings")
+        )
+        assert (home / "tilde_results").is_dir()
 
     @patch("powergenome.run_powergenome.sys.argv", ["script_name"])
     @patch("powergenome.run_powergenome.Settings")
@@ -545,14 +658,16 @@ class TestMainFunction:
                             # Test with multi_period=False (should log message)
                             main(multi_period=False)
 
-                            # Check that multi-period info message WAS logged
+                            # Check that the disabled-output notice WAS logged
                             info_calls = [
                                 call
                                 for call in mock_info.call_args_list
-                                if "version 0.6.2" in str(call)
+                                if "Multi-period output is disabled" in str(call)
                             ]
                             assert len(info_calls) == 1
 
+    @pytest.mark.parametrize("load", [False, True])
+    @pytest.mark.parametrize("gens", [False, True])
     @patch("powergenome.run_powergenome.sys.argv", ["script_name"])
     @patch("powergenome.run_powergenome.fuel_cost_table", return_value=pd.DataFrame())
     @patch(
@@ -582,8 +697,27 @@ class TestMainFunction:
         _mock_variability,
         _mock_fuels,
         tmp_path,
+        monkeypatch,
+        load,
+        gens,
     ):
-        """Every case enables retired capacity only after its first period."""
+        """Each case/period shares gross demand, or skips demand when not requested."""
+        gross_frames = [
+            pd.DataFrame({"R1": [100.5 + i]}, index=pd.Index([1], name="time_index"))
+            for i in range(4)
+        ]
+        make_gross = Mock(side_effect=gross_frames)
+        make_net = Mock(side_effect=[df.astype(int) for df in gross_frames])
+        reduce_time = Mock(return_value=(pd.DataFrame(), pd.DataFrame(), None, None))
+        monkeypatch.setattr(
+            "powergenome.run_powergenome.make_pre_dg_load_curves", make_gross
+        )
+        monkeypatch.setattr(
+            "powergenome.run_powergenome.make_final_load_curves", make_net
+        )
+        monkeypatch.setattr(
+            "powergenome.run_powergenome.reduce_time_domain", reduce_time
+        )
         settings_data = {
             "data_location": "test_data.db",
             "input_folder": "inputs",
@@ -605,7 +739,7 @@ class TestMainFunction:
         scenario_objects = []
         for period in (1, 1, 2, 2):
             scenario = MagicMock()
-            scenario_data = {"case_period": period, "zone_num_map": {}}
+            scenario_data = {"case_period": period, "zone_num_map": {"R1": "1"}}
             scenario.__getitem__.side_effect = scenario_data.__getitem__
             scenario.__setitem__.side_effect = scenario_data.__setitem__
             scenario.get.side_effect = scenario_data.get
@@ -626,15 +760,38 @@ class TestMainFunction:
                 with patch("shutil.copytree"), patch("shutil.copy"):
                     main(
                         settings_file="some_settings_folder",
-                        gens=True,
-                        load=False,
+                        gens=gens,
+                        load=load,
                         transmission=False,
                     )
 
         assert [
             call.kwargs["include_retired_cap"]
             for call in mock_generator_clusters.call_args_list
-        ] == [False, False, True, True]
+        ] == ([False, False, True, True] if gens else [])
+        if load:
+            assert make_gross.call_count == make_net.call_count == 4
+            assert reduce_time.call_count == 4
+            for i, scenario in enumerate(scenario_objects):
+                assert make_gross.call_args_list[i].kwargs["settings"] is scenario
+                assert make_net.call_args_list[i].kwargs["settings"] is scenario
+                assert (
+                    make_net.call_args_list[i].kwargs["load_curves_before_dg"]
+                    is gross_frames[i]
+                )
+                if gens:
+                    assert (
+                        mock_generator_clusters.call_args_list[i].kwargs["gross_demand"]
+                        is gross_frames[i]
+                    )
+                assert list(gross_frames[i].columns) == ["R1"]
+                assert gross_frames[i].iloc[0, 0] == 100.5 + i
+        else:
+            make_gross.assert_not_called()
+            make_net.assert_not_called()
+            reduce_time.assert_not_called()
+            for generator_call in mock_generator_clusters.call_args_list:
+                assert generator_call.kwargs["gross_demand"] is None
 
     @patch("powergenome.run_powergenome.sys.argv", ["script_name"])
     @patch("powergenome.run_powergenome.write_case_settings_file")

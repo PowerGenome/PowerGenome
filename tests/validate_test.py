@@ -24,6 +24,8 @@ from powergenome.validate import (
     _check_paths_exist,
     _check_region_consistency,
     _check_required_keys,
+    _check_resource_group_dollar_year,
+    _check_target_usd_year,
     _check_transmission_regions,
     _check_year_list_consistency,
     _extract_planning_periods,
@@ -290,6 +292,84 @@ class TestCheckYearListConsistency:
     def test_legacy_non_numeric_values_are_ignored(self):
         s = {"model_year": ["bad"], "model_first_planning_year": [2025]}
         assert _check_year_list_consistency(s) == []
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Phase 1 — _check_target_usd_year
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestCheckTargetUsdYear:
+    def test_unset_is_valid(self):
+        # Absence is reported by _check_required_keys.
+        assert _check_target_usd_year({}) == []
+
+    @pytest.mark.parametrize("value", [2020, "2020", 2020.0])
+    def test_integer_like_values_are_valid(self, value):
+        assert _check_target_usd_year({"target_usd_year": value}) == []
+
+    def test_year_keyed_dict_values_are_validated(self):
+        s = {"target_usd_year": {2030: 2020, "default": 2020}}
+        assert _check_target_usd_year(s) == []
+
+    @pytest.mark.parametrize("value", [True, False, "recent", 2020.5])
+    def test_invalid_value_is_an_error(self, value):
+        errors = _errors(_check_target_usd_year({"target_usd_year": value}))
+        assert len(errors) == 1
+        assert "target_usd_year" in errors[0].message
+        assert errors[0].detail
+
+    def test_year_keyed_dict_with_a_bad_value_is_an_error(self):
+        s = {"target_usd_year": {2030: 2020, "default": True}}
+        errors = _errors(_check_target_usd_year(s))
+        assert len(errors) == 1
+        assert "'default'" in errors[0].detail
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Phase 1 — _check_resource_group_dollar_year
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestCheckResourceGroupDollarYear:
+    def test_unset_is_valid(self):
+        assert _check_resource_group_dollar_year({}) == []
+
+    @pytest.mark.parametrize("value", [2017, "2017", 2017.0])
+    def test_integer_like_values_are_valid(self, value):
+        assert (
+            _check_resource_group_dollar_year({"resource_group_dollar_year": value})
+            == []
+        )
+
+    def test_year_keyed_dict_values_are_validated(self):
+        s = {"resource_group_dollar_year": {2030: 2017, "default": "2019"}}
+        assert _check_resource_group_dollar_year(s) == []
+
+    @pytest.mark.parametrize("value", [True, "recent", 2017.5])
+    def test_year_keyed_dict_with_a_bad_value_is_an_error(self, value):
+        s = {"resource_group_dollar_year": {2030: 2017, "default": value}}
+        errors = _errors(_check_resource_group_dollar_year(s))
+        assert len(errors) == 1
+        assert "resource_group_dollar_year" in errors[0].message
+        assert "'default'" in errors[0].detail
+
+    @pytest.mark.parametrize("value", [True, False])
+    def test_bool_is_an_error(self, value):
+        results = _check_resource_group_dollar_year(
+            {"resource_group_dollar_year": value}
+        )
+        errors = _errors(results)
+        assert len(errors) == 1
+        assert "resource_group_dollar_year" in errors[0].message
+
+    def test_non_numeric_value_is_an_error(self):
+        results = _check_resource_group_dollar_year(
+            {"resource_group_dollar_year": "recent"}
+        )
+        errors = _errors(results)
+        assert len(errors) == 1
+        assert "resource_group_dollar_year" in errors[0].message
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1108,6 +1188,175 @@ class TestPhase2WithTestData:
         )
         results = _check_new_resource_cost_years(s, FakeDM())
         assert "…" in (_warnings(results)[0].detail or "")
+
+    def test_new_resource_cost_years_multiple_resources_share_a_key(self):
+        """Repeated (tech, detail, case) rows collapse to one year set."""
+        import pandas as pd
+
+        class FakeDM:
+            available_tables = {"resource_cost"}
+
+            def get_data(self, *a, **kw):
+                return pd.DataFrame(
+                    {
+                        "technology": ["NaturalGas", "NaturalGas", "Wind"],
+                        "tech_detail": ["CCGT", "CCGT", "Class3"],
+                        "cost_case": ["Moderate", "Moderate", "Moderate"],
+                        "basis_year": [2026, 2028, 2027],
+                    }
+                )
+
+        s = _minimal_valid_settings(
+            model_periods=[[2025, 2030]],
+            new_resources=[
+                ["NaturalGas", "CCGT", "Moderate", 500],
+                ["Wind", "Class3", "Moderate", 1],
+            ],
+        )
+        assert _warnings(_check_new_resource_cost_years(s, FakeDM())) == []
+
+    def test_new_resource_cost_years_nan_years_ignore_valid_siblings(self):
+        """A NaN basis_year does not hide the valid years for the same resource."""
+        import numpy as np
+        import pandas as pd
+
+        class FakeDM:
+            available_tables = {"resource_cost"}
+
+            def get_data(self, *a, **kw):
+                return pd.DataFrame(
+                    {
+                        "technology": ["NaturalGas", "NaturalGas"],
+                        "tech_detail": ["CCGT", "CCGT"],
+                        "cost_case": ["Moderate", "Moderate"],
+                        "basis_year": [np.nan, 2028],
+                    }
+                )
+
+        s = _minimal_valid_settings(
+            model_periods=[[2025, 2030]],
+            new_resources=[["NaturalGas", "CCGT", "Moderate", 500]],
+        )
+        assert _warnings(_check_new_resource_cost_years(s, FakeDM())) == []
+
+    def test_new_resource_cost_years_all_nan_years_report_no_matching_rows(self):
+        """A resource whose every basis_year is NaN still reports no rows."""
+        import numpy as np
+        import pandas as pd
+
+        class FakeDM:
+            available_tables = {"resource_cost"}
+
+            def get_data(self, *a, **kw):
+                return pd.DataFrame(
+                    {
+                        "technology": ["NaturalGas"],
+                        "tech_detail": ["CCGT"],
+                        "cost_case": ["Moderate"],
+                        "basis_year": [np.nan],
+                    }
+                )
+
+        s = _minimal_valid_settings(
+            model_periods=[[2025, 2030]],
+            new_resources=[["NaturalGas", "CCGT", "Moderate", 500]],
+        )
+        results = _check_new_resource_cost_years(s, FakeDM())
+        assert any(
+            "no matching rows found" in (r.detail or "") for r in _warnings(results)
+        )
+
+    def test_new_resource_cost_years_checks_every_planning_period(self):
+        """Each hoisted planning-period range is still checked separately."""
+        import pandas as pd
+
+        class FakeDM:
+            available_tables = {"resource_cost"}
+
+            def get_data(self, *a, **kw):
+                return pd.DataFrame(
+                    {
+                        "technology": ["NaturalGas"],
+                        "tech_detail": ["CCGT"],
+                        "cost_case": ["Moderate"],
+                        "basis_year": [2028],  # only covers the first period
+                    }
+                )
+
+        s = _minimal_valid_settings(
+            model_periods=[[2025, 2030], [2031, 2040]],
+            new_resources=[["NaturalGas", "CCGT", "Moderate", 500]],
+        )
+        detail = _warnings(_check_new_resource_cost_years(s, FakeDM()))[0].detail or ""
+        assert "2025–2030" not in detail
+        assert "2031–2040" in detail
+
+    @pytest.mark.parametrize(
+        "table_value, settings_value",
+        [
+            (5, "5"),
+            (5, 5),
+            ("5", 5),
+            ("2030", 2030),
+            ("1.5", 1.5),
+            (True, True),
+            (True, "True"),
+        ],
+    )
+    def test_new_resource_cost_years_keys_compared_as_text(
+        self, table_value, settings_value
+    ):
+        """Table and settings keys match as text, like fetch_resource_costs().
+
+        YAML turns unquoted values like ``5`` into ints. The pipeline compares
+        keys as text, so the check must not warn for these matching rows.
+        """
+        import pandas as pd
+
+        class FakeDM:
+            available_tables = {"resource_cost"}
+
+            def get_data(self, *a, **kw):
+                return pd.DataFrame(
+                    {
+                        "technology": ["NaturalGas"],
+                        "tech_detail": [table_value],
+                        "cost_case": ["Moderate"],
+                        "basis_year": [2028],
+                    }
+                )
+
+        s = _minimal_valid_settings(
+            model_periods=[[2025, 2030]],
+            new_resources=[["NaturalGas", settings_value, "Moderate", 500]],
+        )
+        assert _warnings(_check_new_resource_cost_years(s, FakeDM())) == []
+
+    def test_new_resource_cost_years_text_keys_do_not_round(self):
+        """A text table value "1.5" must not match a settings value of 2."""
+        import pandas as pd
+
+        class FakeDM:
+            available_tables = {"resource_cost"}
+
+            def get_data(self, *a, **kw):
+                return pd.DataFrame(
+                    {
+                        "technology": ["NaturalGas"],
+                        "tech_detail": ["1.5"],
+                        "cost_case": ["Moderate"],
+                        "basis_year": [2028],
+                    }
+                )
+
+        s = _minimal_valid_settings(
+            model_periods=[[2025, 2030]],
+            new_resources=[["NaturalGas", 2, "Moderate", 500]],
+        )
+        results = _check_new_resource_cost_years(s, FakeDM())
+        assert any(
+            "no matching rows found" in (r.detail or "") for r in _warnings(results)
+        )
 
 
 class TestCheckAggregationBaseRegions:

@@ -88,11 +88,13 @@ nav:
   - Tutorials:
     - tutorials/index.md
     - Getting Started: tutorials/getting-started.md
+    - Where Data Files Go: tutorials/where-data-files-go.md
     - Multi-Region Model: tutorials/multi-region-model.md
     - Renewable Resources: tutorials/renewable-resources.md
 
   - How-To Guides:
     - how-to/index.md
+    - Download Data from Zenodo: how-to/download-data.md
     - Configure Settings: how-to/configure-settings.md
     - Use Year-Keyed Settings Values: how-to/use-year-keyed-settings.md
     - Configure Data Tables: how-to/configure-data-tables.md
@@ -105,6 +107,7 @@ nav:
     - Add Supplemental Hourly Demand: how-to/add-supplemental-demand.md
     - Validate Settings: how-to/validate-settings.md
     - Debugging: how-to/debugging.md
+    - Publish a Release: how-to/publish-release.md
 
   - Reference:
     - reference/index.md
@@ -121,7 +124,6 @@ nav:
       - Resource Tags: reference/settings/resource-tags.md
       - Data Tables: reference/settings/data-tables.md
       - Multi-Scenario Management: reference/settings/scenario-management.md
-      - Time Reduction: reference/settings/time-reduction.md
       - Output Formats: reference/settings/macro-output.md
     - ATB Technology Names: reference/atb-technologies.md
     - Data Schemas:

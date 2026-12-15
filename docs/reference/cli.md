@@ -1,11 +1,12 @@
 # Command Line Interface
 
-PowerGenome provides two commands:
+PowerGenome provides three commands:
 
 | Command | Purpose |
 |---------|---------|
 | [`run_powergenome`](#run_powergenome) | Execute the full data pipeline and write model input files (GenX and/or Macro) |
 | [`validate_powergenome`](#validate_powergenome) | Check settings and data for configuration mistakes without running the pipeline |
+| [`download_zenodo_data`](#download_zenodo_data) | Download PowerGenome data files from Zenodo records |
 
 ---
 
@@ -21,37 +22,49 @@ run_powergenome --settings_file SETTINGS_PATH --results_folder OUTPUT_PATH
 
 #### `--settings_file` / `-sf`
 
-Path to the folder containing settings YAML files.
+Path to a settings file or a directory containing settings files.
 
 **Type**: String (path)
-**Example**: `--settings_file tests/test_system/settings`
+**Default**: `example_settings.yml`
+**Example**: `--settings_file settings`
 
 !!! note
-    PowerGenome loads **all** YAML files in the folder and merges them. Files loaded later override earlier values for duplicate keys.
+    Directory mode loads immediate `*.yml` files only, not subdirectories or
+    `.yaml` files. Avoid duplicate top-level keys across files: later files
+    replace whole values, and file order is not a configuration interface.
 
 #### `--results_folder` / `-rf`
 
-Directory where output files will be saved. Created if it doesn't exist.
+Directory where output files will be saved. Created if it does not exist;
+its parent directory must already exist.
 
 **Type**: String (path)
+**Default**: A timestamp, for example `2026-01-15 14.30.00`
 **Example**: `--results_folder my_study_outputs`
 
-#### `--case_id`
+!!! note "`~` is expanded"
+    Both path flags expand a leading `~` to your home directory, so
+    `-sf "~/study/settings"` and `-rf "~/study/output"` work even when the
+    shell leaves `~` unexpanded (quoted arguments on macOS/Linux, and native
+    commands in Windows shells).
 
-Run only specific scenarios from the scenario definitions file.
+#### `--case-id` / `-c`
 
-**Type**: String or list of strings
-**Default**: Run all scenarios
-**Example**: `--case_id p1 p2` or `--case_id "high_demand"`
+Run only the specified case IDs from `scenario_definitions_fn`. Without a
+scenario definitions file, this selection is ignored with a warning.
+
+**Type**: One or more case IDs, separated by spaces
+**Default**: Run all cases
+**Example**: `--case-id baseline high_demand`
 
 ```bash
-# Run only scenarios p1 and p3
-run_powergenome -sf settings -rf output --case_id p1 p3
+run_powergenome -sf settings -rf output --case-id baseline high_demand
 ```
 
 #### `--sort-gens`
 
-Sort generator resources alphabetically in output files.
+Sort generator resources alphabetically within each region. Existing and
+new-build resources remain in separate groups.
 
 **Type**: Boolean flag
 **Default**: False
@@ -146,13 +159,26 @@ with unchanged inputs skips the check computation. Equivalent to
 run_powergenome -sf settings --no-validation-cache
 ```
 
-#### `--verbose` / `-v`
+#### `--no-gens`
 
-Increase logging verbosity.
+Skip generator processing entirely, including existing and new-build resources.
+This does not disable demand or transmission processing.
 
-**Type**: Boolean flag
-**Default**: INFO level logging
-**Example**: `--verbose`
+#### `--no-transmission`
+
+Skip transmission processing and network output.
+
+#### `--multi-period` / `-mp` and `--no-multi-period`
+
+Multi-period output is enabled by default. These two flags are mutually
+exclusive and only make the choice explicit:
+
+- `--multi-period` / `-mp` enables it.
+- `--no-multi-period` disables it.
+
+Disabling omits the `Min_Retired_*` retirement requirements and the
+multi-stage transmission fields. It does not change which planning years are
+processed; use `model_year` and `model_first_planning_year` for that.
 
 #### `--help` / `-h`
 
@@ -178,7 +204,7 @@ run_powergenome \
 run_powergenome \
     -sf settings \
     -rf output \
-    --case_id baseline high_renewable low_cost
+    --case-id baseline high_renewable low_cost
 ```
 
 #### Greenfield with sorted output
@@ -198,36 +224,37 @@ run_powergenome \
     -sf settings \
     -rf output \
     --no-current-gens \
-    --no-load \
-    --verbose
+    --no-load
 ```
 
 ### Output organization
 
-Results are organized by scenario and planning period:
+With a scenario definitions file, results are organized by case and planning period:
 
-```
+```text
 results_folder/
+├── log.txt
 ├── case_id_1/
-│   ├── Inputs/
-│   │   └── Inputs_p1/
-│   │       ├── Generators_data.csv
-│   │       ├── Load_data.csv
-│   │       ├── Fuels_data.csv
-│   │       └── ...
-│   └── log.txt
+│   └── Inputs/
+│       ├── Inputs_p1/
+│       │   ├── resources/
+│       │   ├── system/
+│       │   └── policies/
+│       └── Inputs_p2/
 └── case_id_2/
-    ├── Inputs/
-    │   └── Inputs_p1/
-    └── log.txt
+    └── Inputs/
+        └── Inputs_p1/
 ```
 
-Each scenario folder contains:
+Without `scenario_definitions_fn`, period folders are directly under
+`results_folder/Inputs/`, for example `results_folder/Inputs/Inputs_p1/`.
 
-- **Inputs/Inputs_p#/**: GenX input CSV files (written unless `--no-genx`)
-- **Macro `simpleCSVinputs` case**: written alongside GenX when `--macro`/`macro_output: true` is enabled
-  (see [Output File Format](../explanation/output-format.md) for the layout)
-- **log.txt**: Execution log with warnings and info messages
+- **Inputs/Inputs_p#/**: GenX input folders `resources/`, `system/`, and
+  `policies/` by default; `old_genx_format: true` selects legacy flat CSVs
+  (written unless `--no-genx`)
+- **Macro case**: written when `--macro`/`macro_output: true` is enabled;
+  see [Output File Format](../explanation/output-format.md) for its layout
+- **log.txt**: One detailed execution log at the results root, not per case
 
 ### Exit codes
 
@@ -299,14 +326,252 @@ validate_powergenome -sf settings --no-validation-cache
 
 ---
 
+## `download_zenodo_data`
+
+Downloads the individual files that make up a Zenodo record. PowerGenome data
+records contain many files — some multi-GB — so the command downloads them
+concurrently, resumes interrupted transfers, and verifies the MD5 checksum
+Zenodo publishes for every file. See
+[Download Data from Zenodo](../how-to/download-data.md) for a task-oriented guide.
+
+### Basic Usage
+
+```bash
+download_zenodo_data IDENTIFIER [IDENTIFIER ...] --destination PATH
+```
+
+`IDENTIFIER` accepts any of these forms:
+
+| Form | Example |
+|------|---------|
+| Record ID | `22233228` |
+| DOI | `10.5281/zenodo.4426096` |
+| DOI with prefix | `doi:10.5281/zenodo.4426096` |
+| DOI URL | `https://doi.org/10.5281/zenodo.4426096` |
+| Web URL | `https://zenodo.org/records/22233228` |
+| Legacy web URL | `https://zenodo.org/record/22233228` |
+| API URL | `https://zenodo.org/api/records/22233228` |
+| Single-file URL | `https://zenodo.org/records/22233228/files/cpi_data.csv` |
+| Sandbox URL | `https://sandbox.zenodo.org/records/1234` |
+
+Concept DOIs resolve to the latest version of a record by following the
+`doi.org` redirect. A single-file URL downloads only that file unless
+`--file` patterns are also given.
+
+### Flags
+
+#### `IDENTIFIER` (positional)
+
+One or more records. Multiple records are processed in the order given; a
+failure on one record does not stop the others.
+
+#### `--destination` / `-d`
+
+Directory to write files into. Relative subdirectories in file keys are
+preserved (a key `profiles/wind.csv` is written to
+`DESTINATION/profiles/wind.csv`). The directory is created if needed.
+
+**Type**: String (path)
+**Default**: `data_location` from `--settings-file`
+
+#### `--settings-file` / `-sf`
+
+Settings YAML file, or a directory of YAML files, used to read `data_location`
+when `--destination` is not given. This is the same value passed to
+`run_powergenome`.
+
+**Type**: String (path)
+**Default**: None
+
+```bash
+download_zenodo_data 22233228 -sf settings
+```
+
+`-d` wins when both options are provided. If neither option supplies a
+destination, the command exits with code 2 and explains both options.
+
+#### `--file`
+
+Only download files whose full key or basename matches a glob pattern
+(case-sensitive). Repeat the flag for several patterns. A pattern that matches
+nothing is an error, so a typo cannot silently download nothing. When several
+`IDENTIFIER`s are given, every pattern must match at least one file **in every
+record**, so heterogeneous records need separate invocations.
+
+**Type**: Glob pattern (repeatable)
+**Default**: All files, or the one file named in a single-file URL
+
+```bash
+download_zenodo_data 22233228 -d data --file '*.csv' --file '*.parquet'
+```
+
+#### `--overwrite`
+
+Download files again even when a complete copy already exists. Without this
+flag a file whose size matches is skipped.
+
+**Type**: Boolean flag
+**Default**: False
+
+#### `--no-verify-checksums`
+
+Skip MD5 verification of downloaded files. Verification is on by default;
+each file is hashed while it streams and a mismatch fails that file and
+removes the partial output.
+
+**Type**: Boolean flag
+**Default**: Verify checksums
+
+#### `--verify-existing`
+
+Also verify the checksum of files that are already present before skipping
+them. Slower on large existing datasets, but detects corrupted copies.
+
+**Type**: Boolean flag
+**Default**: False (size comparison only)
+
+#### `--jobs`
+
+Number of concurrent downloads.
+
+**Type**: Integer, 1 or greater
+**Default**: 4
+
+A value below 1 is rejected with exit code 2.
+
+```bash
+download_zenodo_data 22233228 -d data --jobs 8
+```
+
+#### `--dry-run`
+
+Resolve the records and log each file that would be downloaded, including its
+size and whether a copy already exists. Nothing is written and no directories
+are created.
+
+**Type**: Boolean flag
+**Default**: False
+
+#### `--list-files`
+
+Print one line per selected file and exit without creating directories or
+downloading. Fields are tab-separated: `key`, `size in bytes`, `checksum`.
+
+**Type**: Boolean flag
+**Default**: False
+
+```bash
+download_zenodo_data 22233228 --list-files
+```
+
+#### `--sandbox`
+
+Use `https://sandbox.zenodo.org` instead of `https://zenodo.org`. A sandbox
+URL in `IDENTIFIER` also selects the sandbox.
+
+**Type**: Boolean flag
+**Default**: False
+
+#### `--timeout`
+
+Network timeout in seconds, applied to connecting and reading.
+
+**Type**: Finite float, greater than 0
+**Default**: 60
+
+A value that is not a finite number greater than 0 — `0`, a negative number,
+`inf`, or `nan` — is rejected with exit code 2.
+
+#### `--retries`
+
+Number of retry attempts for transient failures (connection errors, timeouts,
+HTTP 429, and HTTP 5xx). Retries use exponential backoff with jitter and honour
+a reasonable `Retry-After` header. HTTP 4xx responses are not retried.
+
+**Type**: Integer, 0 or greater
+**Default**: 3
+
+A negative value is rejected with exit code 2; `0` disables retries.
+
+#### `--no-resume`
+
+Start partial downloads over instead of resuming from the existing `.part`
+file. Resuming is on by default and sends an HTTP `Range` request.
+
+**Type**: Boolean flag
+**Default**: Resume
+
+#### `--log-level`
+
+Logging verbosity.
+
+**Type**: String (`DEBUG`, `INFO`, `WARNING`, `ERROR`)
+**Default**: `INFO`
+
+### Examples
+
+```bash
+# Download the PowerGenome input data record into data_location from settings
+download_zenodo_data 10.5281/zenodo.22233228 -sf settings
+
+# Download only CSV and Parquet files from the renewable profiles record
+download_zenodo_data 22235855 -d data/zenodo --file '*.csv' --file '*.parquet'
+
+# Inspect a record without downloading anything
+download_zenodo_data 22233228 --list-files
+download_zenodo_data 22233228 -d data --dry-run
+```
+
+### Download behavior
+
+- **Atomic writes.** Bytes stream into `<file>.part`; the part file is renamed
+  to the final name only after the size and checksum match.
+- **Resume.** An interrupted download leaves its `.part` file in place. The
+  next run sends `Range: bytes=<size>-` and appends on HTTP 206, or starts over
+  if the server returns the whole file.
+- **Checksums.** Zenodo publishes `md5:<hex>` for each file. A mismatch fails
+  only that file and removes its partial output so a rerun starts clean.
+- **Skip existing.** A file whose size matches is skipped; use
+  `--verify-existing` to require a checksum match as well.
+- **Safe keys.** File keys may contain `/`; relative subdirectories are
+  preserved. Absolute paths and `..` components are rejected per file.
+- **Contained writes.** Downloads never leave the destination. If a
+  subdirectory of the destination is a pre-existing symlink that resolves
+  outside it, or the target file itself is a symlink, that file fails with an
+  explanation instead of being written through the link.
+- **Partial failure.** One failed file is reported and recorded, and the rest
+  of the record still downloads.
+- **Ctrl-C.** Signals running downloads to stop at the next chunk, keeps
+  `.part` files for resume, and exits 130.
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| 0 | All selected files downloaded or skipped |
+| 1 | A record could not be resolved, or at least one file failed |
+| 2 | Invalid arguments (including a missing destination) |
+| 130 | Interrupted with Ctrl-C |
+
+The run ends with a summary line such as:
+
+```text
+INFO     powergenome.zenodo: Summary: 15 downloaded, 0 skipped, 0 failed, 853.4 MB written to /data/zenodo
+```
+
+---
+
 ## Environment variables
 
 PowerGenome respects these environment variables (legacy, prefer settings YAML):
 
-- `DATA_LOCATION`: Path to data folder
 - `RESOURCE_GROUPS`: Path to renewable resource group definitions
 - `RESOURCE_GROUP_PROFILES`: Path to generation profiles
 - `EFS_DATA`: Path to NREL EFS electrification data
+- `DISTRIBUTED_GEN_DATA`: Legacy distributed-generation data path
+
+`DATA_LOCATION` is not a supported environment-variable substitute for the
+`data_location` YAML setting.
 
 Environment variables are always single paths. When using settings YAML,
 `RESOURCE_GROUPS` and `RESOURCE_GROUP_PROFILES` may instead be a list of paths
@@ -355,7 +620,10 @@ main(
 )
 ```
 
-See the source code in `powergenome/run_powergenome.py` for details.
+`main()` still parses the process command line before applying these keyword
+arguments. In notebooks or applications with their own arguments, prefer calling
+the CLI in a subprocess with an explicit argument list. This is an internal entry
+point, not a separate stable Python API.
 
 ## Troubleshooting
 
@@ -367,13 +635,12 @@ Error: Settings path 'settings' does not exist
 
 **Solution**: Provide absolute path or path relative to current directory
 
-### No scenarios found
+### No scenario definitions file
 
-```
-Warning: No scenario definitions found
-```
-
-**Solution**: Check `scenario_definitions_fn` points to valid CSV file in `extra_inputs/`
+A scenario CSV is optional. Without one, PowerGenome runs the configured planning
+years as a single case. If you intended to use cases, set
+`scenario_definitions_fn` to a CSV under `input_folder`, with `case_id` and `year`
+columns.
 
 ### Permission denied writing output
 

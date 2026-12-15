@@ -2,12 +2,15 @@
 Test functions related to load profiles
 """
 
+from unittest.mock import Mock
+
 import numpy as np
 import pandas as pd
 import pytest
 
 import powergenome.load_profiles as lp_mod
-from powergenome.load_profiles import add_supplemental_demand, grow_historical_load
+from powergenome.database import DataManager
+from powergenome.load_profiles import add_supplemental_demand
 from powergenome.load_profiles import make_load_curves as _make_load_curves
 from powergenome.load_profiles import subtract_distributed_generation
 
@@ -29,93 +32,15 @@ def _isolate_data_manager(monkeypatch):
     monkeypatch.setattr(lp_mod, "list_tables", lambda: [])
 
 
-def test_grow_historical_load():
-    base_load = {"region": ["A", "A", "B", "B"], "load_mw": [1, 1, 1, 1]}
-    base_load_df = pd.DataFrame(base_load)
-    hist_region_map = {
-        "A": "MWRCE",
-        "B": "TRE",
-    }
-    future_region_map = {
-        "A": "MCW",
-        "B": "TRE",
-    }
-    keep_regions = ["A", "B"]
-    start_year = 2012
-    load_aeo_year = 2022
-    end_year, load_2019 = grow_historical_load(
-        base_load_df.copy(),
-        start_year,
-        load_aeo_year,
-        keep_regions,
-        hist_region_map,
-        future_region_map,
-    )
+def _with_year_query(fake_get_data, years=(2020,)):
+    """Wrap a fake ``get_data`` so it answers the distinct-``year`` query."""
 
-    assert end_year > start_year
-    assert not base_load_df.equals(load_2019)
+    def wrapped(table_name, columns=None, filters=None, query=None):
+        if query is not None and "DISTINCT year" in query:
+            return pd.DataFrame({"year": list(years)})
+        return fake_get_data(table_name, columns=columns, filters=filters, query=query)
 
-    end_year, load_2021 = grow_historical_load(
-        load_2019.copy(),
-        end_year,
-        load_aeo_year,
-        keep_regions,
-        hist_region_map,
-        future_region_map,
-    )
-
-    assert end_year == 2021
-    assert not load_2021.equals(load_2019)
-
-    aeo_sector_map = {
-        "commercial": "COMM",
-        "industrial": "IDAL",
-        "residential": "RESD",
-        "transportation": "TRN",
-    }
-    base_load = {
-        "region": ["A", "A", "B", "B"],
-        "load_mw": [1, 1, 1, 1],
-        "sector": ["commercial"] * 4,
-    }
-    base_load_df = pd.DataFrame(base_load)
-    hist_region_map = {
-        "A": "MWRCE",
-        "B": "TRE",
-    }
-    future_region_map = {
-        "A": "MCW",
-        "B": "TRE",
-    }
-    keep_regions = ["A", "B"]
-    start_year = 2013
-    end_year, load_2019_sector = grow_historical_load(
-        base_load_df.copy(),
-        start_year,
-        load_aeo_year,
-        keep_regions,
-        hist_region_map,
-        future_region_map,
-        aeo_sector_map,
-    )
-
-    assert not load_2019_sector.equals(load_2019)
-
-    assert end_year > start_year
-    assert not base_load_df.equals(load_2019_sector)
-
-    end_year, load_2021_sector = grow_historical_load(
-        load_2019_sector.copy(),
-        end_year,
-        load_aeo_year,
-        keep_regions,
-        hist_region_map,
-        future_region_map,
-        aeo_sector_map,
-    )
-
-    assert end_year == 2021
-    assert not load_2021_sector.equals(load_2019_sector)
+    return wrapped
 
 
 def test_subtract_distributed_generation_no_data(monkeypatch):
@@ -185,7 +110,7 @@ def test_make_load_curves_timezone_shift(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(lp_mod, "get_data", fake_get_data)
+    monkeypatch.setattr(lp_mod, "get_data", _with_year_query(fake_get_data))
 
     settings = {
         "model_regions": ["R1"],
@@ -221,7 +146,7 @@ def test_make_load_curves_with_weather_year(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(lp_mod, "get_data", fake_get_data)
+    monkeypatch.setattr(lp_mod, "get_data", _with_year_query(fake_get_data))
 
     settings = {
         "model_regions": ["R1"],
@@ -258,7 +183,7 @@ def test_make_load_curves_with_multiple_weather_years(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(lp_mod, "get_data", fake_get_data)
+    monkeypatch.setattr(lp_mod, "get_data", _with_year_query(fake_get_data))
 
     settings = {
         "model_regions": ["R1"],
@@ -295,7 +220,7 @@ def test_make_load_curves_missing_weather_year(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(lp_mod, "get_data", fake_get_data)
+    monkeypatch.setattr(lp_mod, "get_data", _with_year_query(fake_get_data))
 
     settings = {
         "model_regions": ["R1"],
@@ -328,7 +253,7 @@ def test_make_load_curves_with_single_element_list_weather_year(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(lp_mod, "get_data", fake_get_data)
+    monkeypatch.setattr(lp_mod, "get_data", _with_year_query(fake_get_data))
 
     settings = {
         "model_regions": ["R1"],
@@ -375,7 +300,7 @@ def test_make_load_curves_all_weather_years(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(lp_mod, "get_data", fake_get_data)
+    monkeypatch.setattr(lp_mod, "get_data", _with_year_query(fake_get_data))
 
     settings = {
         "model_regions": ["R1"],
@@ -412,9 +337,19 @@ def _make_supp_get_data(demand, supp, demand_cols, supp_cols):
 
     def fake_get_data(table_name, columns=None, filters=None, query=None):
         if query is not None:
+            if "DISTINCT year" in query:
+                data = demand if table_name == "demand" else supp
+                return pd.DataFrame({"year": sorted(data["year"].dropna().unique())})
             if table_name == "demand" and "DISTINCT weather_year" in query:
+                # make_load_curves asks for one planning year at a time.
+                year = int(query.split("year =")[1].split()[0])
+                demand_year = demand.loc[demand["year"] == year]
                 return pd.DataFrame(
-                    {"weather_year": sorted(demand["weather_year"].dropna().unique())}
+                    {
+                        "weather_year": sorted(
+                            demand_year["weather_year"].dropna().unique()
+                        )
+                    }
                 )
             cols = demand_cols if table_name == "demand" else supp_cols
             return pd.DataFrame({"name": cols}).astype(object)
@@ -507,6 +442,198 @@ def _run_make_load_curves(
         settings["weather_year"] = weather_year
     settings.update(extra)
     return _make_load_curves(settings)
+
+
+@pytest.mark.parametrize("user_wide", [False, True])
+@pytest.mark.parametrize("dg_as_resource", [False, True])
+def test_pre_dg_load_curves_supplemental_and_net_parity(
+    monkeypatch, user_wide, dg_as_resource
+):
+    """Both demand paths add supplements once and preserve default net output."""
+    demand = _long_load({2012: 2}, 100.75, regions=("b1", "R2"))
+    demand.loc[demand.region == "R2", "load_mw"] = 200.5
+    supp = pd.DataFrame(
+        {
+            "year": [2030, 2030, 2040],
+            "region": ["b1", "R2", "b1"],
+            "time_index": ["all", 2, "all"],
+            "load_mw": [5.25, 3.25, 999.0],
+        }
+    )
+    monkeypatch.setattr(lp_mod, "list_tables", lambda: ["supplemental_demand"])
+    monkeypatch.setattr(
+        lp_mod,
+        "get_data",
+        _make_supp_get_data(demand, supp, DEMAND_COLS, list(supp.columns)),
+    )
+    user_demand = pd.DataFrame(
+        {"M1": [100.75, 100.75], "R2": [200.5, 200.5]},
+        index=pd.RangeIndex(1, 3, name="time_index"),
+    )
+    original_user_demand = user_demand.copy(deep=True)
+    monkeypatch.setattr(
+        lp_mod,
+        "load_usr_demand_profiles",
+        lambda settings: user_demand if user_wide else None,
+    )
+    settings = {
+        "model_regions": ["R2", "M1"],
+        "region_aggregations": {"M1": ["b1"]},
+        "model_year": 2030,
+        "weather_year": 2012,
+        "utc_offset": 0,
+        "avg_distribution_loss": 0.1,
+        "dg_as_resource": dg_as_resource,
+    }
+    get_dg = Mock(return_value=pd.DataFrame({"M1": [10.0, 20.0], "R2": [2.0, 4.0]}))
+    monkeypatch.setattr(lp_mod, "get_distributed_gen_hourly_generation", get_dg)
+
+    gross = lp_mod.make_pre_dg_load_curves(settings=settings)
+    assert list(gross.columns) == ["R2", "M1"]
+    np.testing.assert_allclose(gross["M1"], [106.0, 106.0])
+    np.testing.assert_allclose(gross["R2"], [200.5, 203.75])
+    get_dg.assert_not_called()
+    original_gross = gross.copy(deep=True)
+
+    default_net = lp_mod.make_final_load_curves(settings=settings)
+    make_gross = Mock(side_effect=AssertionError("Gross demand was rebuilt"))
+    monkeypatch.setattr(lp_mod, "make_pre_dg_load_curves", make_gross)
+    reused_net = lp_mod.make_final_load_curves(
+        settings=settings, load_curves_before_dg=gross
+    )
+
+    pd.testing.assert_frame_equal(default_net, reused_net)
+    np.testing.assert_array_equal(
+        reused_net.to_numpy(),
+        [[200, 106], [203, 106]] if dg_as_resource else [[198, 95], [199, 84]],
+    )
+    pd.testing.assert_frame_equal(gross, original_gross)
+    pd.testing.assert_frame_equal(user_demand, original_user_demand)
+    make_gross.assert_not_called()
+    if dg_as_resource:
+        get_dg.assert_not_called()
+    else:
+        assert get_dg.call_count == 2
+        assert get_dg.call_args.kwargs == {
+            "year": 2030,
+            "weather_year": 2012,
+            "regions": ["R2", "M1"],
+            "region_aggregations": {"M1": ["b1"]},
+            "tz_offset": 0,
+        }
+
+
+def test_final_load_curves_builds_gross_when_omitted(monkeypatch):
+    """The existing call signature builds gross demand with the explicit settings."""
+    gross = pd.DataFrame({"R1": [100.75, 101.25]})
+    make_gross = Mock(return_value=gross)
+    monkeypatch.setattr(lp_mod, "make_pre_dg_load_curves", make_gross)
+    settings = {"model_regions": ["R1"], "dg_as_resource": True}
+
+    net = lp_mod.make_final_load_curves(data_location="data", settings=settings)
+
+    make_gross.assert_called_once_with(data_location="data", settings=settings)
+    np.testing.assert_array_equal(net["R1"], [100, 101])
+    np.testing.assert_allclose(gross["R1"], [100.75, 101.25])
+
+
+def test_pre_dg_load_curves_model_and_weather_years(monkeypatch):
+    """Gross demand retains planning/weather-year filtering, aggregation, and offset."""
+    demand = _long_load({2012: 2, 2013: 3, 2014: 1}, 10.25, regions=("b1", "b2"))
+    demand.loc[demand.weather_year == 2013, "load_mw"] = 20.75
+    demand = pd.concat(
+        [
+            demand,
+            _long_load({2012: 2}, 999.0, regions=("b1", "b2"), model_year=2040),
+        ],
+        ignore_index=True,
+    )
+    monkeypatch.setattr(
+        lp_mod,
+        "get_data",
+        _make_supp_get_data(demand, pd.DataFrame(), DEMAND_COLS, SUPP_COLS),
+    )
+    monkeypatch.setattr(lp_mod, "load_usr_demand_profiles", lambda settings: None)
+    settings = {
+        "model_regions": ["M1"],
+        "region_aggregations": {"M1": ["b1", "b2"]},
+        "model_year": 2030,
+        "weather_year": [2012, 2013],
+        "utc_offset": 1,
+    }
+
+    gross = lp_mod.make_pre_dg_load_curves(settings=settings)
+
+    assert list(gross.index) == [1, 2, 3, 4, 5]
+    np.testing.assert_allclose(gross["M1"], [41.5, 20.5, 20.5, 41.5, 41.5])
+
+
+@pytest.mark.parametrize("includes_response", [False, True])
+def test_pre_dg_load_curves_demand_response(monkeypatch, includes_response):
+    """Demand response is included in gross demand only when not already present."""
+    user_demand = _base_load_curves(n_hours=2, regions=("R1",), base_load=100.25)
+    original = user_demand.copy(deep=True)
+    monkeypatch.setattr(
+        lp_mod, "load_usr_demand_profiles", lambda settings: user_demand
+    )
+    response = Mock(return_value=pd.DataFrame({"R1": [1.5, 2.5]}))
+    monkeypatch.setattr(lp_mod, "make_demand_response_profiles", response)
+    settings = {
+        "model_regions": ["R1"],
+        "model_year": 2030,
+        "input_folder": ".",
+        "demand_response_fn": "response.csv",
+        "demand_response": {},
+        "flexible_demand_resources": {2030: {"EV": {}}},
+        "regional_load_includes_demand_response": includes_response,
+    }
+
+    gross = lp_mod.make_pre_dg_load_curves(settings=settings)
+
+    np.testing.assert_allclose(
+        gross["R1"], [100.25, 100.25] if includes_response else [101.75, 102.75]
+    )
+    assert response.call_count == (0 if includes_response else 1)
+    pd.testing.assert_frame_equal(user_demand, original)
+
+
+def test_pre_dg_load_curves_electrification(monkeypatch):
+    """Electrification is aggregated to model regions before gross demand is reused."""
+    user_demand = _base_load_curves(n_hours=2, regions=("M1",), base_load=100.25)
+    original = user_demand.copy(deep=True)
+    monkeypatch.setattr(
+        lp_mod, "load_usr_demand_profiles", lambda settings: user_demand
+    )
+    flex = Mock(
+        return_value=pd.DataFrame(
+            {
+                "region": ["b1", "b1", "b2", "b2"],
+                "time_index": [1, 2, 1, 2],
+                "load_mw": [1.5, 2.5, 3.0, 4.0],
+            }
+        )
+    )
+    monkeypatch.setattr(lp_mod, "electrification_profiles", flex)
+    settings = {
+        "model_regions": ["M1"],
+        "region_aggregations": {"M1": ["b1", "b2"]},
+        "model_year": 2030,
+        "electrification_stock_fn": "stock.csv",
+        "electrification_scenario": "high",
+        "utc_offset": -5,
+        "EFS_DATA": "efs_data",
+        "dg_as_resource": True,
+    }
+
+    gross = lp_mod.make_pre_dg_load_curves(settings=settings)
+    net = lp_mod.make_final_load_curves(settings=settings, load_curves_before_dg=gross)
+
+    np.testing.assert_allclose(gross["M1"], [104.75, 106.75])
+    np.testing.assert_array_equal(net["M1"], [104, 106])
+    flex.assert_called_once_with(
+        "stock.csv", 2030, "high", ["b1", "b2"], -5, "efs_data"
+    )
+    pd.testing.assert_frame_equal(user_demand, original)
 
 
 def test_make_load_curves_supp_no_table(monkeypatch):
@@ -974,6 +1101,274 @@ def test_supp_wide_path_specific_wy_raises(monkeypatch):
     lc = _base_load_curves(n_hours=4)
     with pytest.raises(ValueError, match="does not support weather-year"):
         add_supplemental_demand(lc, model_year=2030, model_regions=["R1"])
+
+
+# ---------------------------------------------------------------------------
+# Interpolating demand for a planning year between years in the data
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "model_year, available, expected",
+    [
+        (2030, [2030, 2040], {2030: 1.0}),
+        (2035, [2040, 2030], {2030: 0.5, 2040: 0.5}),
+        (2032, [2025, 2030, 2040, 2050], {2030: 0.8, 2040: 0.2}),
+        (2025, [2030, 2040], None),
+        (2045, [2030, 2040], None),
+        (2030, [], None),
+    ],
+)
+def test_year_weights(model_year, available, expected):
+    weights = lp_mod._year_weights(model_year, available)
+    if expected is None:
+        assert weights is None
+    else:
+        assert weights == pytest.approx(expected)
+
+
+def _demand_by_year(year_loads, wy_hours, regions=("R1",)):
+    """Long demand frame with a flat load per (year, region)."""
+    frames = []
+    for year, loads in year_loads.items():
+        for region, load in zip(regions, loads):
+            frames.append(
+                _long_load(wy_hours, load, regions=(region,), model_year=year)
+            )
+    return pd.concat(frames, ignore_index=True)
+
+
+@pytest.mark.parametrize("weather_year", [None, [2013, 2012]])
+def test_make_load_curves_interpolates_between_years(monkeypatch, weather_year):
+    """A model year between demand years is a linear blend of the two years."""
+    demand = _demand_by_year(
+        {2030: (100.0, 10.0), 2040: (200.0, 30.0), 2050: (1000.0, 1000.0)},
+        {2012: 3, 2013: 3},
+        regions=("R1", "R2"),
+    )
+    # Hour-varying demand so a mismatched hour alignment would show up.
+    demand["load_mw"] += demand["time_index"]
+    demand.loc[demand["weather_year"] == 2013, "load_mw"] += 5
+    out = _run_make_load_curves(
+        monkeypatch,
+        demand,
+        model_regions=("R1", "R2"),
+        model_year=2034,
+        weather_year=weather_year,
+    )
+    # 2034 is 40% of the way from 2030 to 2040; blocks match the chronological VRE order.
+    assert list(out["R1"]) == pytest.approx([141.0, 142.0, 143.0, 146.0, 147.0, 148.0])
+    assert list(out["R2"]) == pytest.approx([19.0, 20.0, 21.0, 24.0, 25.0, 26.0])
+
+
+def test_make_load_curves_interpolates_aggregated_regions(monkeypatch):
+    """Interpolated base regions are summed into their model region."""
+    demand = _demand_by_year(
+        {2030: (100.0, 10.0), 2040: (200.0, 30.0)},
+        {2012: 2},
+        regions=("p1", "p2"),
+    )
+    out = _run_make_load_curves(
+        monkeypatch,
+        demand,
+        model_regions=("M1",),
+        region_aggregations={"M1": ["p1", "p2"]},
+        model_year=2035,
+        weather_year=2012,
+    )
+    assert list(out["M1"]) == pytest.approx([170.0, 170.0])
+
+
+def test_make_load_curves_exact_year_not_interpolated(monkeypatch):
+    demand = _demand_by_year({2030: (100.0,), 2040: (200.0,)}, {2012: 2})
+    out = _run_make_load_curves(monkeypatch, demand, model_year=2040)
+    assert list(out["R1"]) == [200.0, 200.0]
+
+
+@pytest.mark.parametrize("model_year, expected", [(2030, 110.0), (2035, 170.0)])
+@pytest.mark.parametrize("weather_year", [None, 2012])
+def test_make_load_curves_accepts_text_year_columns(
+    monkeypatch, tmp_path, model_year, expected, weather_year
+):
+    demand = _demand_by_year({2030: (100.0,), 2040: (200.0,)}, {2012: 2}).astype(
+        {"year": str, "weather_year": str}
+    )
+    demand.to_parquet(tmp_path / "demand.parquet", index=False)
+    supplemental = pd.DataFrame(
+        {
+            "year": ["2030", "2040"],
+            "weather_year": ["2012", "2012"],
+            "region": ["R1", "R1"],
+            "time_index": ["all", "all"],
+            "load_mw": [10.0, 30.0],
+        }
+    )
+    supplemental.to_parquet(tmp_path / "supplemental.parquet", index=False)
+    settings = {
+        "model_year": model_year,
+        "model_regions": ["R1"],
+        "demand_table": "demand.parquet",
+        "supplemental_demand_table": "supplemental.parquet",
+        "weather_year": weather_year,
+    }
+    monkeypatch.setattr(DataManager, "_instance", None)
+    manager = DataManager()
+    manager.initialize(settings, tmp_path)
+    monkeypatch.setattr(lp_mod, "get_data", manager.get_data)
+    monkeypatch.setattr(lp_mod, "list_tables", manager.list_tables)
+    try:
+        out = _make_load_curves(settings)
+    finally:
+        manager.close()
+    assert list(out["R1"]) == [expected, expected]
+
+
+@pytest.mark.parametrize("model_year", [2025, 2045])
+def test_make_load_curves_year_outside_range_raises(monkeypatch, model_year):
+    demand = _demand_by_year({2030: (100.0,), 2040: (200.0,)}, {2012: 2})
+    with pytest.raises(ValueError, match="outside the range of years"):
+        _run_make_load_curves(monkeypatch, demand, model_year=model_year)
+
+
+def test_make_load_curves_interpolation_mismatched_hours_raises(monkeypatch):
+    demand = pd.concat(
+        [
+            _long_load({2012: 3}, 100.0, model_year=2030),
+            _long_load({2012: 2}, 200.0, model_year=2040),
+        ],
+        ignore_index=True,
+    )
+    with pytest.raises(ValueError, match="cannot be interpolated"):
+        _run_make_load_curves(monkeypatch, demand, model_year=2035)
+
+
+def test_make_load_curves_interpolation_missing_endpoint_raises(monkeypatch):
+    demand = _demand_by_year({2030: (100.0,), 2040: (200.0,)}, {2012: 2})
+    demand.loc[(demand["year"] == 2030) & (demand["time_index"] == 2), "load_mw"] = (
+        np.nan
+    )
+    with pytest.raises(ValueError, match="do not have non-null demand in both years"):
+        _run_make_load_curves(monkeypatch, demand, model_year=2035)
+
+
+@pytest.mark.parametrize(
+    "hi_weather_year, resolution",
+    [(2012, "Set `weather_year`.*2012"), (2014, "Add at least one weather year")],
+)
+def test_make_load_curves_interpolation_requires_shared_weather_year_selection(
+    monkeypatch, hi_weather_year, resolution
+):
+    demand = pd.concat(
+        [
+            _long_load({2012: 2, 2013: 2}, 100.0, model_year=2030),
+            _long_load({hi_weather_year: 2}, 200.0, model_year=2040),
+        ],
+        ignore_index=True,
+    )
+    with pytest.raises(
+        ValueError, match=f"matching weather-year coverage.*{resolution}"
+    ):
+        _run_make_load_curves(monkeypatch, demand, model_year=2035)
+
+
+@pytest.mark.parametrize("extra_weather_year", [2013.0, "typo"])
+def test_make_load_curves_interpolates_shared_weather_year_with_supplement(
+    monkeypatch, extra_weather_year
+):
+    demand = pd.concat(
+        [
+            _long_load({2012: 2, 2013: 2}, 100.0, model_year=2030),
+            _long_load({2012: 2}, 200.0, model_year=2040),
+        ],
+        ignore_index=True,
+    )
+    supp = pd.DataFrame(
+        {
+            "year": [2030, 2030, 2040],
+            "weather_year": [2012, extra_weather_year, 2012],
+            "region": ["R1"] * 3,
+            "time_index": ["all"] * 3,
+            "load_mw": [10.0, 1000.0, 30.0],
+        }
+    )
+    options = dict(
+        supp=supp,
+        supp_cols=supp.columns.tolist(),
+        model_year=2035,
+        weather_year=2012,
+    )
+    if extra_weather_year == "typo":
+        with pytest.raises(
+            ValueError, match="supplemental demand row cites weather_year typo"
+        ):
+            _run_make_load_curves(monkeypatch, demand, **options)
+    else:
+        out = _run_make_load_curves(monkeypatch, demand, **options)
+        assert list(out["R1"]) == pytest.approx([170.0, 170.0])
+
+
+@pytest.mark.parametrize("weather_year", [None, [2012, "typo"]])
+def test_make_load_curves_interpolation_invalid_weather_year_raises(
+    monkeypatch, weather_year
+):
+    demand = _demand_by_year({2030: (100.0,), 2040: (200.0,)}, {"2012": 2, "typo": 2})
+    with pytest.raises(ValueError, match="requires integer weather years.*typo"):
+        _run_make_load_curves(
+            monkeypatch, demand, model_year=2035, weather_year=weather_year
+        )
+
+
+def test_make_load_curves_interpolation_requested_weather_year_missing(monkeypatch):
+    demand = pd.concat(
+        [
+            _long_load({2012: 2, 2013: 2}, 100.0, model_year=2030),
+            _long_load({2012: 2}, 200.0, model_year=2040),
+        ],
+        ignore_index=True,
+    )
+    with pytest.raises(ValueError, match="for year 2040"):
+        _run_make_load_curves(
+            monkeypatch, demand, model_year=2035, weather_year=[2012, 2013]
+        )
+
+
+def test_make_load_curves_interpolates_supplemental_demand(monkeypatch):
+    """Supplemental rows from the bracketing years are scaled by their weights."""
+    demand = _demand_by_year({2030: (100.0,), 2040: (200.0,)}, {2012: 3})
+    supp = pd.DataFrame(
+        {
+            "year": [2030, 2040, 2040],
+            "region": ["R1", "R1", "R1"],
+            "time_index": ["all", "all", 2],
+            "load_mw": [10.0, 50.0, 20.0],
+        }
+    )
+    out = _run_make_load_curves(
+        monkeypatch,
+        demand,
+        supp=supp,
+        supp_cols=["year", "region", "time_index", "load_mw"],
+        model_year=2035,
+    )
+    # Base 150; supplemental 0.5 * 10 + 0.5 * 50 = 30, plus 0.5 * 20 in hour 2.
+    assert list(out["R1"]) == pytest.approx([180.0, 190.0, 180.0])
+
+
+def test_make_load_curves_supplemental_after_last_year_warns(monkeypatch, caplog):
+    demand = _demand_by_year({2030: (100.0,), 2040: (200.0,)}, {2012: 2})
+    supp = pd.DataFrame(
+        {"year": [2030], "region": ["R1"], "time_index": ["all"], "load_mw": [10.0]}
+    )
+    with caplog.at_level("WARNING", logger="powergenome.load_profiles"):
+        out = _run_make_load_curves(
+            monkeypatch,
+            demand,
+            supp=supp,
+            supp_cols=["year", "region", "time_index", "load_mw"],
+            model_year=2035,
+        )
+    assert list(out["R1"]) == pytest.approx([150.0, 150.0])
+    assert "ends in 2030" in caplog.text
 
 
 # ── Demand response time index ──────────────────────────────────────────────

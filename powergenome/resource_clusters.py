@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Union
 
+import duckdb
 import numpy as np
 import pandas as pd
 import pyarrow
@@ -201,6 +202,10 @@ def map_eia_technology(tech: str) -> Dict[str, Any]:
     return group
 
 
+class MissingProfileCoverage(ValueError):
+    """Valid resource inputs do not cover all requested sites and modeled hours."""
+
+
 class Table:
     """
     Cached interface for tabular data.
@@ -213,6 +218,9 @@ class Table:
         Path to dataset.
     df
         In-memory dataframe.
+    filters
+        Keep only rows whose column equals the given value, for each
+        ``{column: value}``. Filters on columns the dataset lacks are ignored.
 
     Attributes
     ----------
@@ -283,13 +291,18 @@ class Table:
     """
 
     def __init__(
-        self, path: Union[str, os.PathLike] = None, df: pd.DataFrame = None
+        self,
+        path: Union[str, os.PathLike] = None,
+        df: pd.DataFrame = None,
+        filters: Dict[str, Any] = None,
     ) -> None:
         self.path = path
-        self.df = df
+        self.filters = dict(filters or {})
         if df is not None:
             if any(not isinstance(x, str) for x in df.columns):
                 raise ValueError("Dataframe columns are not all strings")
+            df = self._filter_rows(df)
+        self.df = df
         self.format = None
         self._dataset = None
         self._columns = None
@@ -313,6 +326,17 @@ class Table:
                 self._columns = pd.read_csv(self.path, nrows=0).columns
         return list(self._columns)
 
+    def _filter_columns(self) -> List[str]:
+        """Columns that :meth:`_filter_rows` needs, so partial reads include them."""
+        return list(self.filters)
+
+    def _filter_rows(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Apply :attr:`filters` on the columns ``df`` has."""
+        for column, value in self.filters.items():
+            if column in df.columns:
+                df = df.loc[df[column] == value].reset_index(drop=True)
+        return df
+
     def read(self, columns: Iterable = None, cache: bool = None) -> pd.DataFrame:
         """
         Read data from memory or from disk.
@@ -335,6 +359,13 @@ class Table:
         if cache is None:
             cache = columns is None
         read_columns = None if cache else columns
+        if read_columns is not None:
+            # Rows can only be filtered if their filter columns are read too.
+            read_columns = list(read_columns) + [
+                c
+                for c in self._filter_columns()
+                if c in self.columns and c not in read_columns
+            ]
         if self.format == "csv":
             if read_columns is None:
                 read_columns = self.columns
@@ -343,6 +374,7 @@ class Table:
             if read_columns is None:
                 read_columns = self.columns
             df = self._dataset.read(columns=list(read_columns)).to_pandas()
+        df = self._filter_rows(df)
         if cache:
             self.df = df
 
@@ -366,6 +398,100 @@ class Table:
         """
         if self.path is not None:
             self.df = None
+
+
+def choose_zone_set(
+    available: Iterable, zone_set: Optional[str], path: Any
+) -> Optional[str]:
+    """
+    Pick the zone set to use from the zone sets a file holds.
+
+    Parameters
+    ----------
+    available
+        Zone sets in the file.
+    zone_set
+        Zone set from the settings, or `None` if unset.
+    path
+        File description used in error messages.
+
+    Returns
+    -------
+    Optional[str]
+        The zone set to keep, or `None` if the file holds none.
+
+    Raises
+    ------
+    ValueError
+        `zone_set` is unset and the file holds more than one zone set, or
+        `zone_set` is not in the file.
+
+    Examples
+    --------
+    >>> choose_zone_set(['z134'], None, 'f')
+    'z134'
+    >>> choose_zone_set(['z134', 'z90'], 'z90', 'f')
+    'z90'
+    >>> choose_zone_set(['z134', 'z90'], None, 'f')
+    Traceback (most recent call last):
+    ...
+    ValueError: f holds zone sets ['z134', 'z90']. Set 'zone_set' to choose one.
+    """
+    available = sorted({str(z) for z in available})
+    if zone_set is None:
+        if len(available) > 1:
+            raise ValueError(
+                f"{path} holds zone sets {available}. Set 'zone_set' to choose one."
+            )
+        return available[0] if available else None
+    if str(zone_set) not in available:
+        raise ValueError(
+            f"zone_set '{zone_set}' is not in {path}; it holds {available}"
+        )
+    return str(zone_set)
+
+
+class ZoneSetTable(Table):
+    """
+    Table limited to the rows of one zone set.
+
+    If the data has a `zone_set` column, rows are limited to the zone set chosen
+    by :func:`choose_zone_set`, so reads raise an error when `zone_set` is unset
+    and the data holds several zone sets, or when `zone_set` is not in the data.
+    Data without the column is used as is.
+
+    Examples
+    --------
+    >>> df = pd.DataFrame({'zone_set': ['z1', 'z2'], 'id': [1, 2]})
+    >>> ZoneSetTable(df=df, zone_set='z2').read()
+      zone_set  id
+    0       z2   2
+    >>> ZoneSetTable(df=df[:1]).read()['id'].tolist()
+    [1]
+    """
+
+    def __init__(
+        self,
+        path: Union[str, os.PathLike] = None,
+        df: pd.DataFrame = None,
+        zone_set: str = None,
+    ) -> None:
+        self.zone_set = zone_set
+        super().__init__(path=path, df=df)
+
+    def _filter_columns(self) -> List[str]:
+        return ["zone_set"]
+
+    def _filter_rows(self, df: pd.DataFrame) -> pd.DataFrame:
+        if "zone_set" not in df.columns:
+            return df
+        where = self.path if self.path is not None else "in-memory metadata"
+        selected = choose_zone_set(
+            df["zone_set"].dropna().unique(), self.zone_set, where
+        )
+        if selected is None:
+            return df
+        return df.loc[df["zone_set"].astype(str) == selected].reset_index(drop=True)
 
 
 class ResourceGroup:
@@ -450,6 +576,13 @@ class ResourceGroup:
     path
         Directory relative to which the file paths `group.metadata` and `group.profiles`
         should be read.
+    profile_path
+        Folder(s) searched for `group.profiles` before `path`.
+    zone_set
+        Zone set to keep when the metadata has a `zone_set` column, so one
+        metadata file can hold several zone sets (e.g. ReEDS `z134` and `z90`)
+        that reuse region names. Required when the metadata holds more than one
+        zone set. See :class:`ZoneSetTable`.
 
     Attributes
     ----------
@@ -479,6 +612,7 @@ class ResourceGroup:
         profiles: pd.DataFrame = None,
         path: str = ".",
         profile_path: Union[str, os.PathLike, List[Union[str, os.PathLike]]] = None,
+        zone_set: str = None,
     ) -> None:
         from powergenome.params import SETTINGS
 
@@ -521,7 +655,9 @@ class ResourceGroup:
             raise ValueError(
                 f"Group metadata missing required keys {missing}: {self.group}"
             )
-        self.metadata = Table(df=metadata, path=self.group.get("metadata"))
+        self.metadata = ZoneSetTable(
+            df=metadata, path=self.group.get("metadata"), zone_set=zone_set
+        )
         self.profiles = None
         if profiles is not None or self.group.get("profiles"):
             self.profiles = Table(df=profiles, path=self.group.get("profiles"))
@@ -531,6 +667,7 @@ class ResourceGroup:
         cls,
         path: Union[str, os.PathLike],
         profile_path: Union[str, os.PathLike, List[Union[str, os.PathLike]]] = None,
+        zone_set: str = None,
     ) -> "ResourceGroup":
         """
         Build from JSON file.
@@ -539,10 +676,19 @@ class ResourceGroup:
         ----------
         path
             Path to JSON file.
+        profile_path
+            Folder(s) searched for the profiles file.
+        zone_set
+            Metadata `zone_set` value to keep (see :class:`ResourceGroup`).
         """
         with open(path, mode="r") as fp:
             group = json.load(fp)
-        return cls(group, path=os.path.dirname(path), profile_path=profile_path)
+        return cls(
+            group,
+            path=os.path.dirname(path),
+            profile_path=profile_path,
+            zone_set=zone_set,
+        )
 
     def test_metadata(self) -> None:
         """
@@ -625,6 +771,9 @@ class ResourceGroup:
         utc_offset: int = 0,
         sub_region=None,
         weather_year: Optional[Union[int, List[int]]] = None,
+        require_complete_profiles: bool = False,
+        target_usd_year: Optional[int] = None,
+        dollar_year: Optional[int] = None,
     ) -> pd.DataFrame:
         """
         Compute resource clusters.
@@ -650,6 +799,16 @@ class ResourceGroup:
             Multiplier applied to resource capacity before selection by `min_capacity`.
         profiles
             Whether to include cluster profiles, if available, in column `profile`.
+        require_complete_profiles
+            If True, raise MissingProfileCoverage before missing sites or hours are
+            filled with synthetic availability. Used for existing resources only.
+        target_usd_year
+            Dollar year that interconnection costs (`interconnect_capex_mw` and
+            `interconnect_annuity`) are converted to before clustering. When
+            `None`, costs are used as given.
+        dollar_year
+            Fallback dollar year of the metadata when it has no `dollar_year`
+            column. Ignored unless `target_usd_year` is set.
 
         Returns
         -------
@@ -663,6 +822,12 @@ class ResourceGroup:
             No resources found or selected.
         """
         df = self.metadata.read().set_index("id")
+        if target_usd_year is not None:
+            # Imported here because powergenome.financials imports powergenome.params,
+            # which imports this module.
+            from powergenome.financials import adjust_interconnect_dollar_year
+
+            df = adjust_interconnect_dollar_year(df, target_usd_year, dollar_year)
         if regions is not None:
             region_col = find_region_col(df.columns)
             # Filter by IPM region
@@ -676,14 +841,12 @@ class ResourceGroup:
         if df.empty:
             drop_keys = ["tree", "metadata", "site_cluster", "profiles"]
             group_info = {k: v for k, v in self.group.items() if k not in drop_keys}
-            raise KeyError(
-                f"""
+            raise KeyError(f"""
                 No resources for the group
                 {group_info}
                 were found in the model region containing IPM Regions
                 {regions}
-            """
-            )
+            """)
         # Sort resources by lcoe (ascending) or capacity (descending)
         by = "lcoe" if "lcoe" in df else CAPACITY
         df = df.sort_values(by, ascending=by == "lcoe")
@@ -730,6 +893,8 @@ class ResourceGroup:
         merge = copy.deepcopy(MERGE)
         # Prepare profiles
         if profiles and self.profiles is not None:
+            if require_complete_profiles:
+                self._check_profile_coverage(df.index.tolist(), weather_year)
             p = self._read_profiles(
                 site_ids=df.index.tolist(), weather_year=weather_year
             )
@@ -740,6 +905,116 @@ class ResourceGroup:
         if tree:
             return cluster_trees(df, by=by, tree=tree, max_rows=max_clusters, **merge)
         return cluster_rows(df, by=df[[by]], max_rows=max_clusters, **merge)
+
+    def _check_profile_coverage(self, site_ids, weather_year=None):
+        """Check source coverage before shared loaders can fill missing sites with 1."""
+        site_ids = list(site_ids)
+        cols = self.profiles.columns
+        if not {"site_id", "time_index", "value"}.issubset(cols):
+            self._check_wide_profile_coverage(site_ids, weather_year)
+            return
+
+        with duckdb.connect(":memory:") as con:
+            if self.profiles.df is not None:
+                con.register("profile_source", self.profiles.df)
+                source = "profile_source"
+            else:
+                reader = (
+                    "read_parquet"
+                    if self.profiles.format == "parquet"
+                    else "read_csv_auto"
+                )
+                path = str(self.profiles.path).replace("'", "''")
+                source = f"{reader}('{path}')"
+            has_year = "weather_year" in cols
+            if weather_year is not None and not has_year:
+                raise ValueError(
+                    "weather_year filtering requires a 'weather_year' column"
+                )
+            year_col = "weather_year" if has_year else "0"
+            axes = con.execute(
+                f"SELECT {year_col} AS year, count(DISTINCT time_index) AS hours "
+                f"FROM {source} GROUP BY 1"
+            ).df()
+            if axes.empty:
+                raise MissingProfileCoverage("Empty profile time series")
+            if axes["year"].isna().any():
+                raise ValueError("Profile weather years must be non-null")
+            years = weather_year if isinstance(weather_year, list) else [weather_year]
+            if weather_year is not None:
+                missing_years = set(years) - set(axes["year"])
+                if missing_years:
+                    raise ValueError(
+                        f"Requested weather years {sorted(missing_years)} are not available "
+                        "in the profile data."
+                    )
+                axes = axes.loc[axes["year"].isin(years)]
+            con.register("requested_sites", pd.DataFrame({"site_id": site_ids}))
+            con.register("requested_years", axes[["year"]])
+            coverage = con.execute(
+                "SELECT s.site_id AS site_id, "
+                f"{('p.weather_year' if has_year else '0')} AS year, "
+                "count(*) AS rows, count(DISTINCT p.time_index) AS hours, "
+                "min(p.time_index) AS first_hour, max(p.time_index) AS last_hour, "
+                "count(*) FILTER (WHERE p.time_index IS NULL OR p.value IS NULL "
+                "OR NOT isfinite(CAST(p.value AS DOUBLE))) AS invalid "
+                f"FROM {source} p JOIN requested_sites s "
+                "ON CAST(p.site_id AS VARCHAR) = CAST(s.site_id AS VARCHAR) "
+                f"JOIN requested_years y ON {('p.weather_year' if has_year else '0')} = y.year "
+                "GROUP BY 1, 2"
+            ).df()
+        if (coverage["invalid"] > 0).any():
+            raise ValueError("Profile times and values must be non-null and finite")
+        if (coverage["rows"] != coverage["hours"]).any():
+            raise ValueError("Duplicate profile time indices for a site/weather year")
+        # The expected hour count comes from the source itself, so a gap present in
+        # every site would otherwise look complete. Require a contiguous series.
+        if (
+            coverage["hours"] != coverage["last_hour"] - coverage["first_hour"] + 1
+        ).any():
+            raise MissingProfileCoverage(
+                f"Gaps in hourly profile coverage for sites {site_ids}"
+            )
+        expected = pd.MultiIndex.from_product([site_ids, axes["year"]])
+        counts = coverage.set_index(["site_id", "year"])["hours"].reindex(expected)
+        required = (
+            axes.set_index("year")["hours"]
+            .reindex(expected.get_level_values(1))
+            .to_numpy()
+        )
+        if counts.isna().any() or (counts.to_numpy() != required).any():
+            raise MissingProfileCoverage(
+                f"Missing sites or incomplete hourly profile coverage for sites {site_ids}"
+            )
+
+    def _check_wide_profile_coverage(self, site_ids, weather_year):
+        """Validate legacy wide sources, separating malformed data from missing sites."""
+        cols = set(map(str, self.profiles.columns))
+        present = [s for s in site_ids if str(s) in cols]
+        if present:
+            values = self.profiles.read(columns=[str(s) for s in present])
+            if values.empty:
+                raise MissingProfileCoverage("Empty profile time series")
+            if not np.isfinite(values.to_numpy(dtype=float)).all():
+                raise ValueError("Profile values must be finite")
+        if weather_year is not None:
+            # Wide sources cannot express weather years; let the reader explain why.
+            self._read_profiles(site_ids, weather_year)
+        if not present:
+            # Recognize a wide source covering other regions through the group's
+            # metadata, so it counts as missing coverage rather than a bad schema.
+            metadata_ids = set()
+            try:
+                metadata_ids = set(map(str, self.metadata.read()["id"]))
+            except (KeyError, OSError, ValueError):
+                pass
+            if metadata_ids & cols:
+                raise MissingProfileCoverage(f"Missing profile sites: {site_ids}")
+            # Let the reader diagnose an unknown schema.
+            self._read_profiles(site_ids, weather_year)
+        missing = [s for s in site_ids if str(s) not in cols]
+        if missing:
+            raise MissingProfileCoverage(f"Missing profile sites: {missing}")
 
     def _read_profiles(
         self,
@@ -948,6 +1223,7 @@ class ClusterBuilder:
         cls,
         paths: Iterable[Union[str, os.PathLike]],
         profile_path: Union[str, os.PathLike, List[Union[str, os.PathLike]]] = None,
+        zone_set: str = None,
     ) -> "ClusterBuilder":
         """
         Load resources from resource group JSON files.
@@ -956,6 +1232,10 @@ class ClusterBuilder:
         ----------
         paths
             Paths to resource group JSON files.
+        profile_path
+            Folder(s) searched for profiles files.
+        zone_set
+            Metadata `zone_set` value to keep (see :class:`ResourceGroup`).
 
         Raises
         ------
@@ -965,7 +1245,9 @@ class ClusterBuilder:
         paths = list(paths)
         if not paths:
             raise ValueError(f"No resource groups specified {paths}")
-        return cls([ResourceGroup.from_json(path, profile_path) for path in paths])
+        return cls(
+            [ResourceGroup.from_json(path, profile_path, zone_set) for path in paths]
+        )
 
     def find_groups(self, **kwargs: Any) -> List[ResourceGroup]:
         """
@@ -995,6 +1277,8 @@ class ClusterBuilder:
         cap_multiplier: float = None,
         utc_offset: int = 0,
         weather_year: Optional[Union[int, List[int]]] = None,
+        target_usd_year: Optional[int] = None,
+        dollar_year: Optional[int] = None,
         **kwargs: Any,
     ) -> pd.DataFrame:
         """
@@ -1014,6 +1298,11 @@ class ClusterBuilder:
         max_clusters
         max_lcoe
         cap_multiplier
+        target_usd_year
+            Dollar year that resource-group interconnection costs are converted to
+            before clustering. See :meth:`ResourceGroup.get_clusters`.
+        dollar_year
+            Fallback dollar year of the resource-group metadata.
         **kwargs
             Parameters to :meth:`find_groups` for selecting the resource group.
 
@@ -1041,6 +1330,8 @@ class ClusterBuilder:
                 utc_offset=utc_offset,
                 weather_year=weather_year,
                 sub_region=kwargs.get("sub_region"),
+                target_usd_year=target_usd_year,
+                dollar_year=dollar_year,
             )
             .assign(**kwargs)
             .rename_axis("ids")
@@ -1227,119 +1518,6 @@ def cluster_rows(
     return clusters
 
 
-def build_tree(
-    df: pd.DataFrame, by: Iterable[Iterable], max_level: int = None, **kwargs: Any
-) -> pd.DataFrame:
-    """
-    Build a hierarchical tree of rows in a dataframe.
-
-    Uses the Ward variance minimization algorithm to incrementally merge rows.
-    See :func:`scipy.cluster.hierarchy.linkage`.
-
-    Parameters
-    ----------
-    df
-        Rows to merge (m, ...).
-        Should not have columns `id`, `parent_id`, and `level`, as these are appended to
-        the result dataframe.
-    by
-        2-dimensional array of observation vectors (m, ...) from which to compute
-        distances between each row pair.
-    max_level
-        Maximum level of tree to return,
-        from m (the number of rows in `df`, if `None`) to 1.
-    **kwargs
-        Optional parameters to :func:`merge_row_pair`.
-
-    Returns
-    -------
-    pd.DataFrame
-        Hierarchical tree as a dataframe.
-        Row indices are tuples of the original row indices from which they were built.
-        If original indices were already iterables, they are merged
-        (e.g. (1, 2) and (3, ) becomes (1, 2, 3)).
-        The following columns are added:
-
-        - `id` (int): New row identifier (0, ..., 0 + n).
-        - `parent_id` (Int64): New row identifer of parent row.
-        - `level` (int): Tree level of row (max_level, ..., 1).
-
-    Raises
-    ------
-    ValueError
-        Max level of tree must be greater than zero.
-
-    Examples
-    --------
-    >>> df = pd.DataFrame({'capacity_mw': [1, 2, 3], 'area': [4, 5, 6], 'lcoe': [0.1, 0.4, 0.2]})
-    >>> kwargs = {'sums': ['area', 'capacity_mw'], 'means': ['lcoe'], 'weight': 'capacity_mw'}
-    >>> build_tree(df, by=df[['lcoe']], **kwargs)
-               mw  area   lcoe  id  parent_id  level
-    (0,)        1     4  0.100   0          3      3
-    (1,)        2     5  0.400   1          4      3
-    (2,)        3     6  0.200   2          3      3
-    (0, 2)      4    10  0.175   3          4      2
-    (1, 0, 2)   6    15  0.250   4        NaN      1
-    >>> build_tree(df, by=df[['lcoe']], max_level=2, **kwargs)
-               mw  area   lcoe  id  parent_id  level
-    (1,)        2     5  0.400   0          2      2
-    (0, 2)      4    10  0.175   1          2      2
-    (1, 0, 2)   6    15  0.250   2        NaN      1
-    >>> build_tree(df, by=df[['lcoe']], max_level=1, **kwargs)
-               mw  area  lcoe  id  parent_id  level
-    (1, 0, 2)   6    15  0.25   0        NaN      1
-    """
-    nrows = len(df)
-    if max_level is None:
-        max_level = nrows
-    else:
-        max_level = min(max_level, nrows)
-        if max_level < 1:
-            raise ValueError("Max level of tree must be greater than zero")
-    drows = nrows - 1
-    index = [_tuple(x) for x in df.index] + [None] * drows
-    df = df.reset_index(drop=True)
-    merge = prepare_merge(kwargs, df)
-    columns = get_merge_columns(merge, df)
-    df = df[columns]
-    if drows < 1:
-        df.index = index
-        return df
-    # Convert dataframe rows to dictionaries
-    rows = df.to_dict("records")
-    # Preallocate new rows
-    rows += [None] * drows
-    Z = scipy.cluster.hierarchy.linkage(by, method="ward")
-    n = nrows + drows
-    mask = np.ones(n, dtype=bool)
-    level = np.concatenate((np.full(nrows, nrows), np.arange(drows, 0, -1)))
-    parent_id = np.zeros(n)
-    drop = nrows - max_level
-    for i, link in enumerate(Z[:, 0:2].astype(int)):
-        if i < drop:
-            mask[link] = False
-        pid = nrows + i
-        parent_id[link] = pid
-        rows[pid] = merge_row_pair(rows[link[0]], rows[link[1]], **merge)
-        index[pid] = index[link[0]] + index[link[1]]
-    tree = pd.DataFrame([x for x, m in zip(rows, mask) if m])
-    # Restore original column order
-    tree = tree[columns]
-    # Normalize ids to 0, ..., n
-    old_ids = np.where(mask)[0]
-    new_ids = np.arange(len(old_ids))
-    new_parent_ids = pd.Series(np.searchsorted(old_ids, parent_id[mask]), dtype="Int64")
-    new_parent_ids.iloc[-1] = np.nan
-    # Bump lower levels to max_level
-    level = level[mask]
-    if max_level < nrows:
-        stop = level.size - np.searchsorted(level[::-1], max_level, side="right")
-        level[:stop] = max_level
-    tree = tree.assign(id=new_ids, parent_id=new_parent_ids, level=level)
-    tree.index = [x for x, m in zip(index, mask) if m]
-    return tree
-
-
 def cluster_trees(
     df: pd.DataFrame, by: str, tree: str = None, max_rows: int = None, **kwargs: Any
 ) -> pd.DataFrame:
@@ -1491,85 +1669,6 @@ def cluster_trees(
     if len(df) > max_rows:
         df = cluster_rows(df, by=df[[by]], max_rows=max_rows, **kwargs)
     return df[columns]
-
-
-def group_rows(
-    df: pd.DataFrame, ids: Iterable[Iterable]
-) -> pd.core.groupby.DataFrameGroupBy:
-    """
-    Group dataframe rows by index.
-
-    Parameters
-    ----------
-    df
-        Dataframe to group.
-    ids
-        Groups of rows indices.
-
-    Returns
-    -------
-    pd.core.groupby.DataFrameGroupBy
-        Rows of `df` grouped by their membership in each index group.
-
-    Examples
-    --------
-    >>> df = pd.DataFrame({'x': [2, 1, 3]}, index=[2, 1, 3])
-    >>> group_rows(df, [(1, ), (2, 3), (1, 2, 3)]).sum()
-       x
-    0  1
-    1  5
-    2  6
-    """
-    groups = np.repeat(np.arange(len(ids)), [len(x) for x in ids])
-    index = np.concatenate(ids)
-    return df.loc[index].groupby(groups, sort=False)
-
-
-def prune_tree(df: pd.DataFrame, level: int) -> pd.DataFrame:
-    """
-    Prune base levels of hierarchical tree.
-
-    Parameters
-    ----------
-    df
-        Dataframe representing a hierarchical tree.
-        Must have columns `id`, `parent_id` and `level`.
-    level
-        Level at which to prune tree.
-
-    Returns
-    -------
-    pd.DataFrame
-        Pruned hierarchical tree.
-        Column `id` (and `parent_id`) is reset to (0, ..., nrows - 1).
-
-    Examples
-    --------
-    >>> parent_id = pd.Series([3, 3, 4, 4, None], dtype='Int64')
-    >>> df = pd.DataFrame({
-    ...     'id': [0, 1, 2, 3, 4],
-    ...     'parent_id': parent_id,
-    ...     'level': [3, 3, 3, 2, 1]
-    ... })
-    >>> prune_tree(df, level=2)
-       id  parent_id  level
-    2   0          2      2
-    3   1          2      2
-    4   2        NaN      1
-    """
-    levels = df["level"].max()
-    if level > levels:
-        return df
-    # Drop direct children of all parents up to and including max_level
-    pids = df["id"][(df["level"] >= level) & (df["level"] < levels)]
-    df = df[~df["parent_id"].isin(pids)].copy()
-    # Bump level of remaining children
-    df.loc[df["level"] > level, "level"] = level
-    # Normalize ids to 0, ..., n
-    mask = ~df["parent_id"].isna()
-    df.loc[mask, "parent_id"] = np.searchsorted(df["id"], df["parent_id"][mask])
-    df["id"] = np.arange(len(df))
-    return df
 
 
 def prepare_merge(merge: dict, df: pd.DataFrame) -> dict:

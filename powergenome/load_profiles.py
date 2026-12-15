@@ -6,14 +6,13 @@ import logging
 from functools import lru_cache
 from inspect import signature
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
 
 from powergenome.database import get_data, list_tables
 from powergenome.distributed_gen import get_distributed_gen_hourly_generation
-from powergenome.eia_opendata import get_aeo_load
 from powergenome.external_data import make_demand_response_profiles
 from powergenome.load_construction import electrification_profiles
 from powergenome.settings import auto_fill_settings
@@ -22,7 +21,6 @@ from powergenome.util import (
     map_agg_region_names,
     regions_to_keep,
     remove_feb_29,
-    reverse_dict_of_lists,
 )
 
 logger = logging.getLogger(__name__)
@@ -118,29 +116,138 @@ def filter_load_by_region(load_source):  # "decorator factory"
 #     return load_curves
 
 
-def make_load_curves(
-    settings: dict,
-) -> pd.DataFrame:
-    """Read base load profiles from DataManager and grow the load to a future year.
+def _table_years(table_name: str) -> List[int]:
+    """Return the sorted distinct values of a table's ``year`` column."""
+    years = get_data(table_name, query=f"SELECT DISTINCT year FROM {table_name}")
+    return sorted({int(y) for y in years["year"].dropna()})
+
+
+def _format_years(years) -> str:
+    """Describe a collection of years for log and error messages."""
+    years = sorted(years)
+    return ", ".join(str(y) for y in years) if years else "no years"
+
+
+def _year_weights(
+    model_year: int, available_years: List[int]
+) -> Optional[Dict[int, float]]:
+    """Linear interpolation weights that give ``model_year`` from available years.
 
     Parameters
     ----------
-    settings : dict
-        User parameter settings. Required keys are "model_regions", "future_load_region_map",
-        and "historical_load_region_maps" (if load data represent a year before
-        2019). Optional keys include "region_aggregations", "electrification_stock_fn",
-        "electrification_scenario", and "alt_growth_rate".
+    model_year : int
+        Planning year that data are needed for.
+    available_years : List[int]
+        Years that the data table holds.
+
+    Returns
+    -------
+    Optional[Dict[int, float]]
+        ``{model_year: 1.0}`` when the year is available. When it falls between
+        two available years, the nearest earlier and later years mapped to weights
+        that sum to 1 (the closer year gets the larger weight). ``None`` when the
+        year is before the first or after the last available year.
+    """
+    model_year = int(model_year)
+    years = sorted({int(y) for y in available_years})
+    if model_year in years:
+        return {model_year: 1.0}
+    earlier = [y for y in years if y < model_year]
+    later = [y for y in years if y > model_year]
+    if not earlier or not later:
+        return None
+    lo, hi = earlier[-1], later[0]
+    hi_weight = (model_year - lo) / (hi - lo)
+    return {lo: 1.0 - hi_weight, hi: hi_weight}
+
+
+def _interpolate_demand_years(
+    load_curves: pd.DataFrame, year_weights: Dict[int, float], model_year: int
+) -> pd.DataFrame:
+    """Combine demand from two years into hourly demand for ``model_year``.
+
+    Each hour's demand is the weighted sum of that hour's demand in the two
+    bracketing years, matched on region, weather year (when present) and
+    ``time_index``.
+
+    Parameters
+    ----------
+    load_curves : pd.DataFrame
+        Long demand rows for the years in ``year_weights``, with columns ``year``,
+        ``region``, ``time_index``, ``load_mw`` and optionally ``weather_year``.
+    year_weights : Dict[int, float]
+        Weight of each year, from :func:`_year_weights`.
+    model_year : int
+        Planning year written to the ``year`` column of the result.
 
     Returns
     -------
     pd.DataFrame
-        Wide dataframe of load profiles for each model region. The only change from
-        base year data in the database is load growth.
+        One row per region, weather year and hour, labeled with ``model_year``.
+
+    Raises
+    ------
+    ValueError
+        A region, weather year or hour has demand in one year but not the other.
+    """
+    key_cols = [
+        c for c in ("region", "weather_year", "time_index") if c in load_curves.columns
+    ]
+    by_year = {
+        year: load_curves.loc[load_curves["year"] == year]
+        .groupby(key_cols)["load_mw"]
+        .sum(min_count=1)
+        for year in sorted(year_weights)
+    }
+    wide = pd.concat(by_year, axis=1)
+    incomplete = wide.isna().any(axis=1)
+    if incomplete.any():
+        examples = wide.index[incomplete][:5].tolist()
+        raise ValueError(
+            f"Demand for model year {model_year} cannot be interpolated between "
+            f"{_format_years(year_weights)} because {int(incomplete.sum())} "
+            f"{'/'.join(key_cols)} combination(s) do not have non-null demand in both "
+            f"years, for example {examples}. Each year must hold demand for the same "
+            "regions, weather years and hours."
+        )
+    load = sum(wide[year] * weight for year, weight in year_weights.items())
+    out = load.rename("load_mw").reset_index()
+    out.insert(0, "year", model_year)
+    return out
+
+
+def make_load_curves(
+    settings: dict,
+) -> pd.DataFrame:
+    """Read base load profiles from DataManager and aggregate them to model regions.
+
+    Parameters
+    ----------
+    settings : dict
+        User parameter settings. Required keys are "model_regions" and "model_year".
+        Optional keys include "region_aggregations", "utc_offset", and "weather_year"
+        (a single weather year or a list; when omitted, every weather year available
+        for "model_year" is used).
+
+    When the demand table has no rows for "model_year" but has years before and
+    after it, demand is interpolated linearly, hour by hour, between the nearest
+    earlier and later years. If those years have different weather-year coverage,
+    "weather_year" must be set to one or more years available in both.
+
+    Returns
+    -------
+    pd.DataFrame
+        Wide dataframe of hourly load for each model region, with values in MW
+        and an integer ``time_index`` index starting at 1.
 
     Raises
     ------
     KeyError
         No table in the database with the supplied name.
+    ValueError
+        "model_year" is before the first or after the last year in the demand
+        table, weather-year coverage does not match the selection, or the two
+        years used for interpolation do not hold non-null demand for the same hours.
     """
     # IPM regions to keep. Regions not in this list will be dropped from the
     # dataframe
@@ -179,7 +286,6 @@ def make_load_curves(
     #                 """
     #         params = keep_regions
     #         load_curves = pd.read_sql_query(sql=s, con=pg_engine, params=params)
-    #         load_curves = add_load_growth(load_curves, settings)
     # else:
     # With no sector or subsector columns, assume that table has total load in each hour
     # s = f"SELECT DISTINCT year from {pg_table}"
@@ -190,35 +296,86 @@ def make_load_curves(
     load_curve_columns = get_data(
         table_name="demand", query="PRAGMA table_info('demand')"
     ).name.to_list()
+    model_year = settings["model_year"]
+    demand_years = _table_years("demand")
+    year_weights = _year_weights(model_year, demand_years)
+    if year_weights is None:
+        raise ValueError(
+            f"The demand table has no data for model year {model_year}, and it cannot "
+            "be interpolated because the year is outside the range of years in the "
+            f"table ({_format_years(demand_years)}). Add demand profiles for a year "
+            f"before and a year after {model_year}, or for {model_year} itself."
+        )
+    interpolate = len(year_weights) > 1
+    if interpolate:
+        (lo_year, lo_w), (hi_year, hi_w) = sorted(year_weights.items())
+        logger.info(
+            "The demand table has no data for model year %s. Interpolating demand "
+            "linearly between %s (weight %.3f) and %s (weight %.3f).",
+            model_year,
+            lo_year,
+            lo_w,
+            hi_year,
+            hi_w,
+        )
+
+    configured_weather_year = settings.get("weather_year")
     weather_years = None
     if "weather_year" in load_curve_columns:
-        if settings.get("weather_year"):
+        if configured_weather_year:
+            requested = (
+                configured_weather_year
+                if isinstance(configured_weather_year, list)
+                else [configured_weather_year]
+            )
             weather_years = (
-                settings["weather_year"]
-                if isinstance(settings["weather_year"], list)
-                else [settings["weather_year"]]
+                _interpolation_weather_years(requested)
+                if interpolate
+                else [_norm_weather_year(wy) for wy in requested]
             )
         else:
-            # find available weather years for the model year in the demand table
-            s = f"""
-                SELECT DISTINCT weather_year
-                FROM demand
-                WHERE year = {settings["model_year"]}
-                """
-            data_weather_years = get_data(
-                "demand",
-                query=s,
-            ).weather_year.to_list()
-            weather_years = data_weather_years
+            per_year = {}
+            for year in year_weights:
+                s = f"""
+                    SELECT DISTINCT weather_year
+                    FROM demand
+                    WHERE year = {year}
+                    """
+                available = get_data("demand", query=s)["weather_year"]
+                per_year[year] = (
+                    _interpolation_weather_years(available.tolist())
+                    if interpolate
+                    else available.map(_norm_weather_year).dropna().unique().tolist()
+                )
+            weather_years = next(iter(per_year.values()))
+            if interpolate:
+                lo_wys, hi_wys = (set(years) for years in per_year.values())
+                if not lo_wys or lo_wys != hi_wys:
+                    common = lo_wys & hi_wys
+                    coverage = "; ".join(
+                        f"{year}: {_format_years(wys)}"
+                        for year, wys in per_year.items()
+                    )
+                    resolution = (
+                        f"Set `weather_year` to one or more of the shared years "
+                        f"({_format_years(common)}) so all hourly inputs use the same timeline."
+                        if common
+                        else "Add at least one weather year available in both demand years "
+                        "and the other hourly inputs."
+                    )
+                    raise ValueError(
+                        f"Demand for model year {model_year} cannot be interpolated "
+                        f"without matching weather-year coverage ({coverage}). {resolution}"
+                    )
 
     filters = [
         [
-            ("year", "=", settings["model_year"]),
+            ("year", "in", sorted(year_weights)),
             ("region", "in", keep_regions),
         ]
         + (
             [("weather_year", "in", weather_years)]
-            if settings.get("weather_year")
+            if configured_weather_year or (interpolate and weather_years)
             else []
         )
     ]
@@ -229,15 +386,27 @@ def make_load_curves(
         filters=filters,
     )
     has_weather_year = "weather_year" in load_curves.columns
+    load_curves["year"] = pd.to_numeric(load_curves["year"])
     if has_weather_year:
-        if load_curves.weather_year.nunique() < len(weather_years):
-            missing_years = set(weather_years) - set(load_curves.weather_year.unique())
-            raise ValueError(
-                "*********************\n"
-                f"The following weather_years were requested in the settings but are not "
-                f"available in the demand profiles table: {missing_years}. "
-                "*********************\n"
+        load_curves["weather_year"] = load_curves["weather_year"].map(
+            _norm_weather_year
+        )
+        for year in sorted(year_weights):
+            year_wys = set(
+                load_curves.loc[load_curves["year"] == year, "weather_year"].unique()
             )
+            missing_years = set(weather_years) - year_wys
+            if missing_years:
+                raise ValueError(
+                    "*********************\n"
+                    f"The following weather_years were requested in the settings but are not "
+                    f"available in the demand profiles table for year {year}: "
+                    f"{missing_years}. "
+                    "*********************\n"
+                )
+
+    if interpolate:
+        load_curves = _interpolate_demand_years(load_curves, year_weights, model_year)
 
     # Merge supplemental demand (e.g. data-center forecasts) into the LONG load
     # frame NOW, before hours are renumbered and base regions are aggregated.
@@ -251,6 +420,7 @@ def make_load_curves(
         region_agg_map=region_agg_map,
         region_aggregations=settings.get("region_aggregations", {}) or {},
         weather_years=weather_years if has_weather_year else None,
+        filter_weather_years=interpolate and bool(configured_weather_year),
     )
 
     # Renumber hours sequentially 1..N per region. Base and supplemental rows
@@ -282,9 +452,6 @@ def make_load_curves(
     #     # load_curves = pd.read_sql_query(sql=s, con=pg_engine, params=params)
     #     load_curves = load_data(data_location, pg_table, query=s)
 
-    #     # Increase demand to account for load growth
-    #     load_curves = add_load_growth(load_curves, settings)
-
     load_curves.loc[load_curves.region.isin(region_agg_map), "region"] = (
         load_curves.region.map(region_agg_map)
     )
@@ -308,304 +475,6 @@ def make_load_curves(
         lc_wide.index = lc_wide.index + 1
 
     return lc_wide
-
-
-def add_load_growth(load_curves: pd.DataFrame, settings: dict) -> pd.DataFrame:
-    """Multiply hourly load profiles by AEO or user growth factors.
-
-    If the base data year is from more than one year before the AEO data year then load
-    is first grown to that point, then the AEO data year is used to calculate load growth
-    to the model planning year.
-
-    Parameters
-    ----------
-    load_curves : pd.DataFrame
-        Tidy dataframe of load curves with columns "region", "load_mw", and optionally
-        "sector".
-    settings : dict
-        User settings parameters. Should include "historical_load_region_map",
-        "future_load_region_map", and "model_year". Optional parameters include
-        "aeo_sector_map" (mapping load sectors to AEO API sector names), and
-        "alt_growth_rate" (either single growth rates for each region or sector-level
-        growth rates within each region, where the sector names match those in the load
-        profile).
-
-    Returns
-    -------
-    pd.DataFrame
-        Modified version of input dataframe to account for load growth from base year
-        to model planning year.
-    """
-    keep_regions, region_agg_map = regions_to_keep(
-        settings["model_regions"], settings.get("region_aggregations")
-    )
-    hist_region_map = reverse_dict_of_lists(settings["historical_load_region_map"])
-    future_region_map = reverse_dict_of_lists(settings["future_load_region_map"])
-    aeo_sector_map = settings.get("aeo_sector_map")
-    if not settings.get("aeo_sector_map"):
-        aeo_sector_map = {
-            "commercial": "COMM",
-            "industrial": "IDAL",
-            "residential": "RESD",
-            "transportation": "TRN",
-        }
-    if "sector" in load_curves.columns:
-        load_sectors = set(load_curves.sector.unique())
-        aeo_sectors = set(aeo_sector_map)
-        if not all([s in aeo_sectors for s in load_sectors]):
-            missing_sectors = list(load_sectors - aeo_sectors)
-            logger.warning(
-                "*********************\n"
-                f"The load sectors {missing_sectors} are in your load data but are not "
-                "mapped to EIA AEO sectors. The hourly values for these sectors will not "
-                "be changed unless you added a growth rate for this sector to all regions "
-                "in the settings parameter 'alt_growth_rate'."
-                "*********************\n"
-            )
-
-    outer_list = []
-    for year, df in load_curves.groupby("year"):
-        growth_scenario = settings.get("growth_scenario", "REF2020")
-        load_aeo_year = settings.get("load_eia_aeo_year") or settings.get(
-            "eia_aeo_year", 2020
-        )
-        while year < load_aeo_year - 1:
-            year, df = grow_historical_load(
-                df=df,
-                year=year,
-                aeo_data_year=load_aeo_year,
-                keep_regions=keep_regions,
-                hist_region_map=hist_region_map,
-                future_region_map=future_region_map,
-                aeo_sector_map=aeo_sector_map,
-                alt_growth_rate=settings.get("alt_growth_rate"),
-            )
-
-        df_list = []
-        if "sector" in df.columns:
-            for sector, _df in df.groupby("sector"):
-                load_growth_dict = {
-                    region: get_aeo_load(
-                        region=future_region_map[region],
-                        aeo_year=load_aeo_year,
-                        scenario_series=growth_scenario,
-                        sector=aeo_sector_map[sector],
-                    ).set_index("year")
-                    for region in keep_regions
-                }
-
-                load_growth_start_map = {
-                    region: _df.loc[year, "demand"]
-                    for region, _df in load_growth_dict.items()
-                }
-
-                load_growth_end_map = {
-                    region: _df.loc[settings["model_year"], "demand"]
-                    for region, _df in load_growth_dict.items()
-                }
-
-                growth_factor = {
-                    region: load_growth_end_map[region] / load_growth_start_map[region]
-                    for region in keep_regions
-                }
-
-                years_growth = settings["model_year"] - year
-                for region, rate in (settings.get("alt_growth_rate") or {}).items():
-                    if isinstance(rate, dict):
-                        if rate.get(sector):
-                            growth_factor[region] = (1 + rate["sector"]) ** years_growth
-                        else:
-                            raise KeyError(
-                                f"You specified a sector specific alt_growth_rate for the "
-                                f"region '{region}'. The demand data has a sector {sector}, "
-                                f"which you did not specify a rate for. Without a sector "
-                                "specific growth rate the demand will not be increased."
-                            )
-                for region in keep_regions:
-                    _df.loc[_df["region"] == region, "load_mw"] *= growth_factor[region]
-                df_list.append(_df)
-        else:
-            load_growth_dict = {
-                region: get_aeo_load(
-                    region=future_region_map[region],
-                    aeo_year=load_aeo_year,
-                    scenario_series=growth_scenario,
-                ).set_index("year")
-                for region in keep_regions
-            }
-
-            load_growth_start_map = {
-                region: _df.loc[year, "demand"]
-                for region, _df in load_growth_dict.items()
-            }
-
-            load_growth_end_map = {
-                region: _df.loc[settings["model_year"], "demand"]
-                for region, _df in load_growth_dict.items()
-            }
-
-            growth_factor = {
-                region: load_growth_end_map[region] / load_growth_start_map[region]
-                for region in keep_regions
-            }
-
-            years_growth = settings["model_year"] - year
-            for region, rate in (settings.get("alt_growth_rate") or {}).items():
-                if isinstance(rate, float):
-                    growth_factor[region] = (1 + rate) ** years_growth
-            for region in keep_regions:
-                df.loc[df["region"] == region, "load_mw"] *= growth_factor[region]
-            df_list.append(df)
-
-        annual_load = pd.concat(df_list, ignore_index=True)
-        outer_list.append(annual_load)
-
-    load_curves = pd.concat(outer_list, ignore_index=True)
-
-    return load_curves
-
-
-def grow_historical_load(
-    df: pd.DataFrame,
-    year: int,
-    aeo_data_year: int,
-    keep_regions: List[str],
-    hist_region_map: Dict[str, str],
-    future_region_map: Dict[str, str],
-    aeo_sector_map: Dict[str, str] = None,
-    alt_growth_rate: Dict[str, float] = None,
-) -> Tuple[int, pd.DataFrame]:
-    """Grow historical load up to either 2019 or the year before "aeo_data_year".
-
-    If the data year is less than 2019 than use "hist_region_map" to grow load to 2019.
-    Otherwise use "future_region_map" to grow load from the data year to the the year
-    before "aeo_data_year". This two step process is needed ecause the AEO EMM regions
-    changed from AEO2019 to AEO2020.
-
-    The function returns both the modified input dataframe and an updated "year"
-    parameter.
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-        Tidy dataframe of hourly load. Should include the columns "region" and "load_mw".
-        Can also include the column "sector" with load disaggregated by sector.
-    year : int
-        Basis year of the load data.
-    aeo_data_year : int
-        Year of AEO data that will be used to grow load out to future planning periods.
-    keep_regions : List[str]
-        Regions that are included in the model. Only load from these regions is modified.
-    hist_region_map : Dict[str, str]
-        A map of load regions to AEO EMM regions from AEO2019 and earlier.
-    future_region_map : Dict[str, str]
-        A map of load regions to AEO EMM regions from AEO2020 and later.
-    aeo_sector_map : Dict[str, str]
-        A mapping of sector names from the load data to names used by EIA, by default
-        None.
-    alt_growth_rate : Dict[str, float], optional
-        Alternative growth rates provided by the user, by default None.
-
-    Returns
-    -------
-    int
-        Updated data year
-    pd.Dataframe
-        Updated load data
-    """
-
-    old_aeo_list = []
-    if year < 2019:
-        region_map = hist_region_map
-        start_aeo_year = year + 2
-        end_aeo_year = 2019
-        end_data_year = 2019
-    else:
-        region_map = future_region_map
-        start_aeo_year = year + 1
-        end_aeo_year = aeo_data_year
-        end_data_year = end_aeo_year - 1
-    if "sector" in df.columns:
-        if not aeo_sector_map:
-            raise KeyError(
-                "The load data provided has the column 'sector' but no mapping of sectors "
-                "to AEO sector names was provided."
-            )
-        for sector, _df in df.groupby("sector"):
-            hist_demand_start = {
-                region: get_aeo_load(
-                    region=region_map[region],
-                    aeo_year=start_aeo_year,
-                    scenario_series=f"REF{start_aeo_year}",
-                    sector=aeo_sector_map[sector],
-                )
-                .set_index("year")
-                .loc[year, "demand"]
-                for region in keep_regions
-            }
-
-            hist_demand_end = {
-                region: get_aeo_load(
-                    region=region_map[region],
-                    aeo_year=end_aeo_year,
-                    scenario_series=f"REF{end_aeo_year}",
-                    sector=aeo_sector_map[sector],
-                )
-                .set_index("year")
-                .loc[end_data_year, "demand"]
-                for region in keep_regions
-            }
-            growth_factor = {
-                region: hist_demand_end[region] / hist_demand_start[region]
-                for region in keep_regions
-            }
-
-            years_growth = 1
-            for region, rate in (alt_growth_rate or {}).items():
-                if isinstance(rate, dict) and rate.get(sector):
-                    growth_factor[region] = (1 + rate["sector"]) ** years_growth
-            for region in keep_regions:
-                _df.loc[_df["region"] == region, "load_mw"] *= growth_factor[region]
-            old_aeo_list.append(_df)
-
-    else:
-        hist_demand_start = {
-            region: get_aeo_load(
-                region=region_map[region],
-                aeo_year=start_aeo_year,
-                scenario_series=f"REF{start_aeo_year}",
-            )
-            .set_index("year")
-            .loc[year, "demand"]
-            for region in keep_regions
-        }
-        hist_demand_end = {
-            region: get_aeo_load(
-                region=region_map[region],
-                aeo_year=end_aeo_year,
-                scenario_series=f"REF{end_aeo_year}",
-            )
-            .set_index("year")
-            .loc[end_data_year, "demand"]
-            for region in keep_regions
-        }
-        growth_factor = {
-            region: hist_demand_end[region] / hist_demand_start[region]
-            for region in keep_regions
-        }
-
-        years_growth = 1
-        for region, rate in (alt_growth_rate or {}).items():
-            if isinstance(rate, float):
-                growth_factor[region] = (1 + rate) ** years_growth
-        for region in keep_regions:
-            df.loc[df["region"] == region, "load_mw"] *= growth_factor[region]
-        old_aeo_list.append(df)
-
-    df = pd.concat(old_aeo_list, ignore_index=True)
-
-    year = end_data_year
-    return year, df
 
 
 def add_demand_response_resource_load(load_curves, settings):
@@ -752,7 +621,7 @@ def _norm_weather_year(value):
     """Normalize a ``weather_year`` value for matching.
 
     ``None``/``NaN``/empty string -> ``None``, ``"all"`` (any case) -> ``"all"``,
-    numeric strings and numbers -> ``int``, anything else is returned unchanged.
+    integer strings and integral numbers -> ``int``, anything else is returned unchanged.
     """
     if value is None:
         return None
@@ -770,7 +639,23 @@ def _norm_weather_year(value):
             return value
     if isinstance(value, (int, np.integer)):
         return int(value)
+    if isinstance(value, (float, np.floating)) and value.is_integer():
+        return int(value)
     return value
+
+
+def _interpolation_weather_years(values) -> List[int]:
+    """Validate weather years and order them to match the other hourly inputs."""
+    years = set()
+    for value in values:
+        year = _norm_weather_year(value)
+        if not isinstance(year, int):
+            raise ValueError(
+                "Demand interpolation requires integer weather years in the demand "
+                f"table and `weather_year` setting; got {value!r}."
+            )
+        years.add(year)
+    return sorted(years)
 
 
 def _load_supplemental_demand(model_year: int) -> Optional[pd.DataFrame]:
@@ -791,7 +676,9 @@ def _load_supplemental_demand(model_year: int) -> Optional[pd.DataFrame]:
     ----------
     model_year : int
         Planning year used to filter the table (only applied when the table
-        contains a ``year`` column).
+        contains a ``year`` column). A year between two years in the table uses
+        rows from both, with ``load_mw`` scaled by linear interpolation weights.
+        A year outside the table's range returns ``None``.
     """
     if "supplemental_demand" not in list_tables():
         return None
@@ -822,16 +709,45 @@ def _load_supplemental_demand(model_year: int) -> Optional[pd.DataFrame]:
         )
 
     # Only keep rows for the current model year when the table has a year column;
-    # the rest of the filtering is left to the DataManager config.
+    # the rest of the filtering is left to the DataManager config. A model year
+    # between two years in the table takes rows from both, scaled by their
+    # interpolation weights. Supplemental rows are summed into the load, so the
+    # scaled rows add up to demand interpolated linearly in every hour, even when
+    # the two years list different regions or hours.
     filters = None
+    year_weights = None
     if "year" in supp_cols:
+        supp_years = _table_years("supplemental_demand")
+        year_weights = _year_weights(model_year, supp_years)
+        if year_weights is None:
+            if supp_years and model_year > supp_years[-1]:
+                logger.warning(
+                    "The supplemental_demand table ends in %s, before model year %s, "
+                    "so no supplemental demand is added for %s.",
+                    supp_years[-1],
+                    model_year,
+                    model_year,
+                )
+            return None
         filters = [
-            [("year", "=", model_year)],
+            [("year", "in", sorted(year_weights))],
         ]
 
     supp_df = get_data("supplemental_demand", filters=filters)
     if supp_df.empty:
         return None
+
+    if year_weights is not None and len(year_weights) > 1:
+        logger.info(
+            "The supplemental_demand table has no data for model year %s. "
+            "Interpolating supplemental demand between %s.",
+            model_year,
+            _format_years(year_weights),
+        )
+        supp_df = supp_df.copy()
+        weights = pd.to_numeric(supp_df["year"]).astype(int).map(year_weights)
+        supp_df["load_mw"] = pd.to_numeric(supp_df["load_mw"]) * weights
+        supp_df["year"] = model_year
 
     # A `scenario` column must resolve to exactly one scenario after any
     # DataManager-level filtering; otherwise the user must select one in settings.
@@ -954,6 +870,8 @@ def add_supplemental_demand_long(
     region_agg_map: Dict[str, str],
     region_aggregations: Dict[str, List[str]],
     weather_years: Optional[List[int]] = None,
+    *,
+    filter_weather_years: bool = False,
 ) -> pd.DataFrame:
     """Add supplemental demand to a long (one row per region x hour) load frame.
 
@@ -981,6 +899,9 @@ def add_supplemental_demand_long(
         Ordered list of weather years known to the load data (usually
         ``settings["weather_year"]``).  Used to expand ``"all"`` weather_year rows
         and to validate coverage and specific-year references.
+    filter_weather_years : bool, optional
+        Ignore supplemental rows for weather years outside the explicit selection
+        used to interpolate base demand.
     """
     load_curves = load_curves.copy()
     load_curves["_is_supp"] = 0
@@ -1001,6 +922,12 @@ def add_supplemental_demand_long(
     # column AND the load data's weather years are known.  Every weather year in
     # the load data must be covered by a specific-year row or an "all" row.
     if has_wy_col and weather_years:
+        if filter_weather_years:
+            years = supp["_norm_wy"]
+            concrete_year = years.map(
+                lambda wy: isinstance(_norm_weather_year(wy), int)
+            )
+            supp = supp.loc[~concrete_year | years.isin(weather_years)]
         covered_years = set(
             supp.loc[~supp["_norm_wy"].astype(str).eq("all"), "_norm_wy"]
         )
@@ -1229,7 +1156,7 @@ def add_supplemental_demand(
     """Add supplemental demand to a WIDE load frame (one column per model region).
 
     This is a slim variant kept for the user-supplied WIDE load path in
-    :func:`make_final_load_curves` (when ``load_usr_demand_profiles`` supplies the
+    :func:`make_pre_dg_load_curves` (when ``load_usr_demand_profiles`` supplies the
     load and :func:`make_load_curves` is never called).  Normal pipelines apply
     supplemental demand inside :func:`make_load_curves` (via
     :func:`add_supplemental_demand_long`) in long format.
@@ -1325,32 +1252,33 @@ def add_supplemental_demand(
 
 
 @auto_fill_settings()
-def make_final_load_curves(
+def make_pre_dg_load_curves(
     data_location: Path | str = None,
     settings: dict = None,
-):
-    """Create final load profiles from base year including growth, dg, and flexible loads
+) -> pd.DataFrame:
+    """Create unrounded hourly model-region demand before DG subtraction.
 
     Parameters
     ----------
-    pg_engine : sa.engine.base.Engine
-        Engine to connect to a PowerGenome database
-    settings : dict
-        User parameter settings. Required keys are "model_regions", "future_load_region_map",
-        and "historical_load_region_maps" (if load data represent a year before
-        2019). Optional keys include "load_source_table_name", "demand_response_fn",
-        "distributed_gen_profiles_fn", "dg_as_resource", "region_aggregations",
-        "electrification_stock_fn", "electrification_scenario", and "alt_growth_rate".
+    data_location : Path or str, optional
+        Data location retained for API compatibility. Demand tables are read through
+        the initialized DataManager.
+    settings : dict, optional
+        Scenario settings, including model regions, planning/weather years, demand
+        sources, and any demand-response or electrification adjustments. Defaults
+        to the current settings.
 
     Returns
     -------
     pd.DataFrame
-        Wide dataframe with one column of load profiles for each model region
+        Gross hourly demand including supplemental and flexible demand, with
+        available model-region columns in settings order. No DG is subtracted and
+        values are not rounded. May be reused by :func:`make_final_load_curves`.
 
     Raises
     ------
     ValueError
-        When all load curves are null.
+        When all load curves are null or their time indices do not match.
     """
 
     logger.info("Creating hourly demand profiles")
@@ -1370,7 +1298,7 @@ def make_final_load_curves(
     if user_load_curves is not None and all(
         [r in user_load_curves.columns for r in settings["model_regions"]]
     ):
-        load_curves_before_dr = user_load_curves
+        load_curves_before_dr = user_load_curves.copy()
         used_user_load = True
 
     else:
@@ -1444,39 +1372,64 @@ def make_final_load_curves(
     else:
         load_curves_before_dg = load_curves_before_dr
 
-    if not settings.get("dg_as_resource"):
-        final_load_curves = subtract_distributed_generation(
-            load_curves_before_dg,
-            model_year=settings["model_year"],
-            weather_year=settings.get("weather_year"),
-            model_regions=settings["model_regions"],
-            region_aggregations=settings.get("region_aggregations"),
-            utc_offset=settings.get("utc_offset"),
-            avg_distribution_loss=settings.get("avg_distribution_loss"),
-        )
-    else:
-        final_load_curves = load_curves_before_dg
-
-    # Supplemental demand is normally added INSIDE make_load_curves (long format,
-    # before hours are renumbered), so it is applied once per load source. With a
-    # single load source (the common default) that applies it exactly once. With
-    # multiple sources in `load_source_table_name` it is applied per source — if
-    # your supplemental table is scoped to a specific region that only exists in
-    # one source, or you keep each source's regions disjoint, this is still
-    # correct; a table that targets the same hours in overlapping sources would
-    # be counted once per source. See also the user-supplied WIDE load path below.
-    # The user-supplied WIDE load path (load_usr_demand_profiles) bypasses
-    # make_load_curves entirely, so supplemental demand is applied here on the
-    # final wide frame to preserve that coverage:
+    # Normal sources already include supplemental demand in make_load_curves.
+    # The complete user-wide path bypasses that function, so include it here
+    # before sharing gross demand with generators and net-demand construction.
     if used_user_load:
-        final_load_curves = add_supplemental_demand(
-            final_load_curves,
+        load_curves_before_dg = add_supplemental_demand(
+            load_curves_before_dg,
             model_year=settings["model_year"],
             model_regions=settings["model_regions"],
             keep_regions=keep_regions,
             region_agg_map=region_agg_map,
             region_aggregations=region_aggregations,
             weather_years=settings.get("weather_year"),
+        )
+
+    return load_curves_before_dg.reindex(
+        columns=[r for r in settings["model_regions"] if r in load_curves_before_dg]
+    )
+
+
+@auto_fill_settings()
+def make_final_load_curves(
+    data_location: Path | str = None,
+    settings: dict = None,
+    load_curves_before_dg: Optional[pd.DataFrame] = None,
+) -> pd.DataFrame:
+    """Create integer hourly demand profiles, subtracting DG unless it is a resource.
+
+    Parameters
+    ----------
+    data_location : Path or str, optional
+        Data location passed to :func:`make_pre_dg_load_curves` when gross demand
+        is not provided.
+    settings : dict, optional
+        Scenario settings, including model regions, planning/weather years, DG
+        treatment, and distribution losses. Defaults to the current settings.
+    load_curves_before_dg : pd.DataFrame, optional
+        Unrounded gross hourly demand from :func:`make_pre_dg_load_curves` for the
+        same scenario. Reused without reprocessing demand and never modified.
+
+    Returns
+    -------
+    pd.DataFrame
+        Integer demand with one column per model region, in settings order.
+    """
+    if load_curves_before_dg is None:
+        load_curves_before_dg = make_pre_dg_load_curves(
+            data_location=data_location, settings=settings
+        )
+    final_load_curves = load_curves_before_dg.copy()
+    if not settings.get("dg_as_resource"):
+        final_load_curves = subtract_distributed_generation(
+            final_load_curves,
+            model_year=settings["model_year"],
+            weather_year=settings.get("weather_year"),
+            model_regions=settings["model_regions"],
+            region_aggregations=settings.get("region_aggregations"),
+            utc_offset=settings.get("utc_offset"),
+            avg_distribution_loss=settings.get("avg_distribution_loss"),
         )
 
     final_load_curves = final_load_curves.astype(int)
@@ -1535,58 +1488,3 @@ def make_distributed_gen_profiles(
     )
 
     return dg_profiles
-
-
-def calc_dg_capacity_method(dg_profile, dg_capacity):
-    """Calculate the hourly distributed generation in a single region when given
-    installed capacity.
-
-    Parameters
-    ----------
-    dg_profile : Series
-        Hourly normalized generation profile
-    dg_capacity : float
-        Total installed DG capacity
-
-    Returns
-    -------
-    Series
-        8760 hourly generation
-    """
-
-    hourly_gen = dg_profile * dg_capacity
-
-    return hourly_gen.values
-
-
-def calc_dg_frac_load_method(dg_profile, dg_requirement, regional_load, settings):
-    """Calculate the hourly distributed generation in a single region where generation
-    required to be a fraction of total sales.
-
-    Parameters
-    ----------
-    dg_profile : Series
-        Hourly normalized generation profile
-    dg_requirement : float
-        The fraction of total sales that DG must constitute
-    regional_load : Series
-        Hourly load for a given region
-    settings : dict
-        User-defined parameters from a settings file
-
-    Returns
-    -------
-    Series
-        8760 hourly generation
-    """
-
-    annual_load = regional_load.sum()
-    dg_capacity_factor = dg_profile.mean()
-    distribution_loss = settings["avg_distribution_loss"]
-
-    required_dg_gen = annual_load * dg_requirement * (1 - distribution_loss)
-    dg_capacity = required_dg_gen / 8760 / dg_capacity_factor
-
-    hourly_gen = dg_profile * dg_capacity
-
-    return hourly_gen
