@@ -40,6 +40,11 @@ and this project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Load profiles with several weather years are now always stacked in ascending
+  weather-year order, with hours in `time_index` order within each year,
+  matching distributed PV and resource profiles. Before, when `weather_year`
+  was not set (or was an unsorted list), load could be stacked in a different
+  order, silently pairing one year's load with another year's weather.
 - Renewable clustering with `clustering_n_jobs` greater than 1 no longer fails
   with "DataManager not initialized" when resource group interconnection costs
   are converted to `target_usd_year`. Worker processes now rebuild the
