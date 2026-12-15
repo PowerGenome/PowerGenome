@@ -331,7 +331,7 @@ def make_load_curves(
             weather_years = (
                 _interpolation_weather_years(requested)
                 if interpolate
-                else [_norm_weather_year(wy) for wy in requested]
+                else _sorted_weather_years(requested)
             )
         else:
             per_year = {}
@@ -345,7 +345,7 @@ def make_load_curves(
                 per_year[year] = (
                     _interpolation_weather_years(available.tolist())
                     if interpolate
-                    else available.map(_norm_weather_year).dropna().unique().tolist()
+                    else _sorted_weather_years(available.tolist())
                 )
             weather_years = next(iter(per_year.values()))
             if interpolate:
@@ -643,6 +643,19 @@ def _norm_weather_year(value):
     if isinstance(value, (float, np.floating)) and value.is_integer():
         return int(value)
     return value
+
+
+def _sorted_weather_years(values) -> list:
+    """Normalize weather years, drop blanks and duplicates, and sort ascending.
+
+    Load is stacked by weather year in this order, and distributed generation and
+    resource profiles are stacked in ascending weather-year order, so every hourly
+    input must use the same order. Integer years sort first, then any other
+    values (such as ``"all"``) by their text.
+    """
+    years = {_norm_weather_year(v) for v in values}
+    years.discard(None)
+    return sorted(years, key=lambda y: (not isinstance(y, int), y if isinstance(y, int) else 0, str(y)))
 
 
 def _interpolation_weather_years(values) -> List[int]:
@@ -1072,12 +1085,15 @@ def _renumber_load_hours(
             _norm_weather_year
         )
 
-    present_wys = sorted(
+    present_wys = _sorted_weather_years(
         load_curves.loc[load_curves["weather_year"].notna(), "weather_year"]
         .unique()
         .tolist()
     )
-    ordered_wys = weather_years if weather_years else present_wys
+    # Distributed PV and resource profiles are always stacked in ascending
+    # weather-year order, so load must be too or the hours would be paired with
+    # the wrong weather year.
+    ordered_wys = _sorted_weather_years(weather_years) if weather_years else present_wys
     wy_rank = {_norm_weather_year(w): i for i, w in enumerate(ordered_wys)}
     stragglers = [w for w in present_wys if _norm_weather_year(w) not in wy_rank]
     for i, w in enumerate(stragglers):
