@@ -42,6 +42,14 @@ and this project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Existing generators are no longer counted once per zone set when the
+  plant-region map has a row for each zone set (as PowerGenome-data's
+  `plant_region_map.csv` now does) and the settings do not pick one. A
+  plant-region map with a `zone_set` column now follows the `zone_set` setting,
+  like resource group metadata, and any `plant_id` still listed more than once
+  raises an error, which `validate_powergenome` also reports. Before, a plant in
+  a region name shared by two zone sets had its capacity counted twice without
+  warning.
 - Load profiles with several weather years are now always stacked in ascending
   weather-year order, with hours in `time_index` order within each year,
   matching distributed PV and resource profiles. Before, when `weather_year`
