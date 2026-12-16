@@ -2880,7 +2880,8 @@
 </ul>
 <h3 id="zone_set"><code>zone_set</code><a class="headerlink" href="#zone_set" title="Permanent link">&para;</a></h3>
 <p><strong>Type</strong>: String
-<strong>Required</strong>: When resource group metadata holds more than one zone set
+<strong>Required</strong>: When resource group metadata or the plant-region map holds more
+than one zone set
 <strong>Default</strong>: None
 <strong>Example</strong>: <code>z134</code></p>
 <p>Names the zone set that <code>model_regions</code> and <code>region_aggregations</code> use, such as a
@@ -2904,13 +2905,21 @@ both.</p>
 <li>Metadata without a <code>zone_set</code> column is used as is.</li>
 </ul>
 </li>
-<li><strong>Data tables</strong> with a <code>zone_set</code> column, such as the plant-region map: not
-  filtered by this setting. Filter them with their own <code>filters</code>.</li>
+<li><strong>The plant-region map</strong> (<code>plant_region_table</code>) with a <code>zone_set</code> column
+  follows the same rules as resource group metadata. After that, each
+  <code>plant_id</code> must appear exactly once, or PowerGenome raises an error.
+  Generators are joined to this table on <code>plant_id</code> alone, so a plant listed
+  once per zone set would otherwise be counted once per zone set. Filtering
+  the table to one zone set with its own <code>filters</code>, as the PowerGenome tools
+  app writes, also works and needs no <code>zone_set</code> setting.</li>
+<li><strong>Other data tables</strong> with a <code>zone_set</code> column are not filtered by this
+  setting. Filter them with their own <code>filters</code>.</li>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>PowerGenome-data's existing hydro resource groups hold both <code>z134</code> and <code>z90</code>,
-so settings that use them must set <code>zone_set</code>.</p>
+<p>PowerGenome-data's existing hydro resource groups and its
+<code>plant_region_map.csv</code> hold both <code>z134</code> and <code>z90</code>, so settings that use them
+must set <code>zone_set</code> (or, for the plant-region map, filter it to one zone set).</p>
 </div>
 <h2 id="regional-capacity-reserves">Regional Capacity Reserves<a class="headerlink" href="#regional-capacity-reserves" title="Permanent link">&para;</a></h2>
 <h3 id="regional_capacity_reserves"><code>regional_capacity_reserves</code><a class="headerlink" href="#regional_capacity_reserves" title="Permanent link">&para;</a></h3>

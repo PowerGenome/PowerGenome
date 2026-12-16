@@ -2925,7 +2925,7 @@ and configuration options.</p>
 <td><code>plant_id</code></td>
 <td>integer</td>
 <td>Yes</td>
-<td>EIA plant ID; must match <code>generation</code> table</td>
+<td>EIA plant ID; must match <code>generation</code> table. Must be unique within the zone set used</td>
 </tr>
 <tr>
 <td><code>region</code></td>
@@ -2933,8 +2933,16 @@ and configuration options.</p>
 <td>Yes</td>
 <td>Base region or unaggregated model region name</td>
 </tr>
+<tr>
+<td><code>zone_set</code></td>
+<td>string</td>
+<td>No</td>
+<td>Zone set of the row. A table with several zone sets needs the <a href="../../settings/regions/#zone_set"><code>zone_set</code></a> setting or a filter on this column</td>
+</tr>
 </tbody>
 </table>
+<p>A <code>plant_id</code> listed more than once in the rows used raises an error, because
+every generator at that plant would otherwise be counted once per row.</p>
 <hr />
 <h2 id="new-build-technology-costs-resource_cost">New-build technology costs (<code>resource_cost</code>)<a class="headerlink" href="#new-build-technology-costs-resource_cost" title="Permanent link">&para;</a></h2>
 <p>Long-format table of cost and financial parameters for new-build resources. Each parameter is its own row.</p>
