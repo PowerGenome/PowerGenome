@@ -256,8 +256,13 @@ Caches live under `input_folder/cluster_assignments/`, in a resource-path-specif
 subfolder. Reading and writing are separate: set `use_resource_clusters_cache`
 to `false` to recompute; `cache_resource_clusters: false` only disables writes.
 
-Keys include region, technology, cluster settings, timezone, weather year, and
-metadata/profile file hashes. The site-map file is not separately hashed. After
+Keys include region, technology, cluster settings, timezone, weather year,
+whether the clusters were preclustered, target and fallback dollar years, zone
+set, a profile-processing version, and metadata/profile file hashes. The version
+changes when PowerGenome changes how cached profiles are processed (for example,
+how they are shifted from UTC), so upgrading PowerGenome may regenerate caches
+once; old cache files are not reused but are not deleted automatically. The
+site-map file is not separately hashed. After
 changing a site map, remove the affected cache files before regenerating them;
 disabling reads alone recomputes but does not overwrite existing same-key files.
 
