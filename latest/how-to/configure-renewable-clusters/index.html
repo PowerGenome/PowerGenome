@@ -3081,8 +3081,12 @@ example explicitly sets both to <code>false</code>. To enable reads and writes, 
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nt">use_resource_clusters_cache</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 </code></pre></div>
 <p>Caches live under <code>input_folder/cluster_assignments/</code>, in a resource-path-specific
-subfolder. Reading and writing are separate: set <code>use_resource_clusters_cache</code>
-to <code>false</code> to recompute; <code>cache_resource_clusters: false</code> only disables writes.</p>
+subfolder. Existing subfolder names are preserved when they fit within 255 UTF-8
+bytes. Longer names use <code>resource_groups_&lt;hash&gt;</code>, where <code>&lt;hash&gt;</code> is a 16-character
+SHA-256 prefix derived from the ordered, resolved <code>RESOURCE_GROUPS</code> paths, so long
+paths or lists of paths do not exceed the filesystem's directory-name limit.
+Reading and writing are separate: set <code>use_resource_clusters_cache</code> to <code>false</code> to
+recompute; <code>cache_resource_clusters: false</code> only disables writes.</p>
 <p>Keys include region, technology, cluster settings, timezone, weather year,
 whether the clusters were preclustered, target and fallback dollar years, zone
 set, a profile-processing version, and metadata/profile file hashes. The version
