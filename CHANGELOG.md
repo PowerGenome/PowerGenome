@@ -7,6 +7,8 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
 ### Added
 
 - A `zone_set` setting names the zone set (complete set of base regions, such as
