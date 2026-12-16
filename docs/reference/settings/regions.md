@@ -8,6 +8,9 @@ Regional settings define the geographic structure of your model—how base regio
     - **Base regions**: The fundamental geographic units from the ReEDS model (labeled `p1`, `p2`, `p3`, etc.)
     - **Aggregated regions**: Groups of multiple base regions combined together (e.g., `p1_2` combines `p1` and `p2`)
     - **Model regions**: The regions in your study - can be either single base regions OR aggregated regions
+    - **Zone sets**: Complete sets of base regions that divide up the same territory differently, such as the ReEDS `z134` and `z90` definitions. A `region` value names a base region within one zone set, and two zone sets may reuse the same name. See [`zone_set`](#zone_set).
+
+    Base regions, zone sets and model regions are input geography. They are unrelated to the numbered `Zone` columns in GenX outputs, which index model regions.
 
     The `region_aggregations` parameter defines how base regions map to model regions. While PowerGenome examples use ReEDS regions, you can adapt this structure to any geography (countries, provinces, utility territories, etc.) by providing appropriately structured data tables.
 
@@ -57,6 +60,56 @@ region_aggregations:
 - Model region names in `region_aggregations` must appear in `model_regions`
 - Base region names must match those in your generation/demand data tables
 - If `model_regions` contains a name NOT in `region_aggregations`, it's treated as a pass-through (1:1 mapping to a base region)
+
+### `zone_set`
+
+**Type**: String
+**Required**: When resource group metadata or the plant-region map holds more
+than one zone set
+**Default**: None
+**Example**: `z134`
+
+Names the zone set that `model_regions` and `region_aggregations` use, such as a
+ReEDS zone set. A zone set is one complete set of base regions. The base region
+names in `region_aggregations` and in each data file's `region` column belong to
+this zone set.
+
+```yaml
+zone_set: z134
+```
+
+One data file can hold several zone sets in a `zone_set` column, and the zone sets
+may reuse region names. PowerGenome-data's existing resource groups, for
+example, hold both `z134` and `z90`. Setting `zone_set` keeps only that zone set's
+rows, so a region name shared by two zone sets selects one zone set's sites, not
+both.
+
+How each kind of input uses the setting:
+
+- **Resource group metadata** with a `zone_set` column keeps only that zone
+  set's rows:
+    - Metadata with one zone set needs no setting.
+    - Metadata with several zone sets raises an error unless `zone_set` is set.
+    - A `zone_set` that is not in the metadata raises an error.
+    - Metadata without a `zone_set` column is used as is.
+- **The plant-region map** (`plant_region_table`) with a `zone_set` column
+  follows the same rules as resource group metadata. After that, each
+  `plant_id` must appear exactly once, or PowerGenome raises an error.
+  Generators are joined to this table on `plant_id` alone, so a plant listed
+  once per zone set would otherwise be counted once per zone set. Filtering
+  the table to one zone set with its own `filters`, as the PowerGenome tools
+  app writes, also works and needs no `zone_set` setting.
+- **Other data tables** with a `zone_set` column are not filtered by this
+  setting. Filter them with their own `filters`.
+
+!!! note
+    Since release `2026.12.15.v1`, all five PowerGenome-data existing resource
+    groups (onshore wind, solar, offshore wind, conventional and run-of-river
+    hydro) and its `plant_region_map.csv` hold both `z134` and `z90`, so settings
+    that use them must set `zone_set` (or, for the plant-region map, filter it to
+    one zone set). Six other core tables also hold both zone sets and need a
+    `zone_set` filter; see
+    [Using the 2026.12.15 data release](../../tutorials/where-data-files-go.md#using-the-20261215-data-release).
 
 ## Regional Capacity Reserves
 

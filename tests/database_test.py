@@ -11,8 +11,10 @@ import pytest
 from powergenome.database import (
     DataManager,
     _data_manager,
+    ensure_data_manager,
     execute_query,
     get_data,
+    get_data_manager_config,
     get_timeseries_data,
     get_unique_values,
     initialize_data_manager,
@@ -1689,6 +1691,69 @@ class TestGlobalUpdateFunction:
 
         # Verify new table was added
         assert "plant_region" in list_tables()
+
+
+class TestDataManagerInWorkers:
+    """Worker processes don't inherit the DataManager, so it must be rebuilt there."""
+
+    def test_get_config_none_when_not_initialized(self):
+        assert get_data_manager_config() is None
+        # No-op without a config
+        ensure_data_manager(None)
+        assert _data_manager.connection is None
+
+    def test_ensure_data_manager_reinitializes_closed_manager(
+        self, sample_settings_csv, temp_csv_folder
+    ):
+        initialize_data_manager(sample_settings_csv, temp_csv_folder)
+        config = get_data_manager_config()
+        _data_manager.close()
+
+        ensure_data_manager(config)
+
+        assert len(get_data("generation")) == 3
+
+    def test_ensure_data_manager_keeps_matching_manager(
+        self, sample_settings_csv, temp_csv_folder
+    ):
+        initialize_data_manager(sample_settings_csv, temp_csv_folder)
+        connection = _data_manager.connection
+
+        ensure_data_manager(get_data_manager_config())
+
+        assert _data_manager.connection is connection
+
+    def test_get_data_in_loky_workers(self, sample_settings_csv, temp_csv_folder):
+        from joblib import Parallel, delayed
+
+        initialize_data_manager(sample_settings_csv, temp_csv_folder)
+        config = get_data_manager_config()
+
+        def worker(cfg):
+            from powergenome import database
+
+            database.ensure_data_manager(cfg)
+            return len(database.get_data("generation"))
+
+        def worker_without_config():
+            from powergenome import database
+
+            return len(database.get_data("generation"))
+
+        # Without the config, fresh workers have no DataManager (the bug).
+        # Run this first: loky reuses workers, which keep a DataManager once built.
+        from joblib.externals.loky import get_reusable_executor
+
+        get_reusable_executor().shutdown(wait=True)
+        with pytest.raises(ValueError, match="DataManager not initialized"):
+            Parallel(n_jobs=2, backend="loky")(
+                delayed(worker_without_config)() for _ in range(2)
+            )
+
+        results = Parallel(n_jobs=2, backend="loky")(
+            delayed(worker)(config) for _ in range(2)
+        )
+        assert results == [3, 3]
 
 
 @pytest.fixture(autouse=True)

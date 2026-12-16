@@ -288,6 +288,67 @@ def _check_year_list_consistency(settings: dict) -> List[ValidationResult]:
     return results
 
 
+def _is_integer_year(value: Any) -> bool:
+    """True if ``value`` is an integer-like year; ``bool`` is not a year."""
+    # bool is a subclass of int, so float(True) would otherwise pass as year 1.
+    if isinstance(value, bool):
+        return False
+    try:
+        return float(value).is_integer()
+    except (TypeError, ValueError):
+        return False
+
+
+def _integer_year_errors(
+    settings: dict, key: str, message: str
+) -> List[ValidationResult]:
+    """ERROR for each value of ``key`` that is not an integer year.
+
+    Year-keyed dictionaries are resolved to scalars later, but every value in them must
+    be an integer year. Unset settings are handled by other checks.
+    """
+    value = settings.get(key)
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        entries = list(value.items())
+    else:
+        entries = [(None, value)]
+
+    results = []
+    for sub_key, entry in entries:
+        if _is_integer_year(entry):
+            continue
+        detail = f"Got {entry!r} ({type(entry).__name__})"
+        if sub_key is not None:
+            detail += f" for key {sub_key!r}"
+        results.append(_err(key, message, detail=detail))
+    return results
+
+
+def _check_target_usd_year(settings: dict) -> List[ValidationResult]:
+    """ERROR if ``target_usd_year`` is not an integer year.
+
+    Absence is reported separately by ``_check_required_keys``.
+    """
+    return _integer_year_errors(
+        settings, "target_usd_year", "'target_usd_year' must be an integer year"
+    )
+
+
+def _check_resource_group_dollar_year(settings: dict) -> List[ValidationResult]:
+    """ERROR if ``resource_group_dollar_year`` is not an integer year.
+
+    The setting is the fallback dollar year of resource group site metadata, used to
+    convert interconnection costs to ``target_usd_year``.
+    """
+    return _integer_year_errors(
+        settings,
+        "resource_group_dollar_year",
+        "'resource_group_dollar_year' must be an integer year",
+    )
+
+
 def _check_paths_exist(settings: dict) -> List[ValidationResult]:
     """ERROR if configured file-system paths do not exist."""
     results = []
@@ -541,6 +602,8 @@ def _check_fuel_consistency(settings: dict) -> List[ValidationResult]:
 _PHASE1_CHECKS = [
     _check_required_keys,
     _check_year_list_consistency,
+    _check_target_usd_year,
+    _check_resource_group_dollar_year,
     _check_paths_exist,
     _check_region_consistency,
     _check_model_tag_coverage,
@@ -1022,9 +1085,32 @@ def _check_aggregation_base_regions(settings: dict, dm: Any) -> List[ValidationR
 # Phase 2 entry point
 # ──────────────────────────────────────────────────────────────────────────────
 
+
+def _check_plant_region_map(settings: dict, dm: Any) -> List[ValidationResult]:
+    """ERROR if the plant region map does not give each plant exactly one region.
+
+    Generators are joined to ``plant_region`` on ``plant_id`` alone. A table with
+    a row per zone set, read without a ``zone_set`` setting or table filter,
+    would copy every generator once per zone set.
+    """
+    if "plant_region" not in (dm.available_tables or set()):
+        return []
+    from powergenome.generators import select_plant_regions
+
+    pr_df = dm.get_data("plant_region")
+    if not {"plant_id", "region"} <= set(pr_df.columns):
+        return []
+    try:
+        select_plant_regions(pr_df, settings.get("zone_set"))
+    except ValueError as exc:
+        return [_err("plant_region_table", str(exc))]
+    return []
+
+
 _PHASE2_CHECKS = [
     _check_data_tables_loaded,
     _check_aggregation_base_regions,
+    _check_plant_region_map,
     _check_transmission_regions,
     _check_fuel_price_coverage,
     _check_new_resource_cost_years,

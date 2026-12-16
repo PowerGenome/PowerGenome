@@ -79,11 +79,19 @@ example, `CPA_ID` becomes `cpa_id`.
 | Filter/bin/cluster features | Actual metadata columns; no automatic creation of `cf`, `lcoe`, latitude, etc. |
 | `lcoe`, if used | Input screening/binning metric, typically $/MWh; verify its definition and dollar year |
 | `cf`, if used | Capacity factor as a fraction, not percent; a metadata feature, not recomputed from profiles |
-| Interconnection costs, if supplied | `interconnect_capex_mw` in $/MW or `interconnect_annuity` in $/MW-year |
+| Interconnection costs, if supplied | `interconnect_capex_mw` in $/MW or `interconnect_annuity` in $/MW-year, converted to `target_usd_year` |
+| `dollar_year`, if costs use more than one vintage | Dollar year of each row's costs; otherwise set `resource_group_dollar_year` |
 
 Other feature units come from your dataset. Do not treat `capacity_factor` as an
 alias for `cf`, or assume county and coordinate columns exist. Check data
 coverage and cost definitions before changing regional aggregations.
+
+Interconnection costs are converted to `target_usd_year` before sites are filtered,
+binned, or clustered, so `interconnect_annuity` thresholds you write in `filter`/`bin`
+should be in target-year dollars. Add a `dollar_year` column when rows use different
+vintages, or set `resource_group_dollar_year` in settings when the file is all one
+vintage. Without either, PowerGenome leaves the costs as given and logs a warning; see
+[new-build settings](../reference/settings/new-build.md#resource_group_dollar_year).
 
 ### Generation Profiles
 
@@ -245,11 +253,20 @@ use_resource_clusters_cache: true
 ```
 
 Caches live under `input_folder/cluster_assignments/`, in a resource-path-specific
-subfolder. Reading and writing are separate: set `use_resource_clusters_cache`
-to `false` to recompute; `cache_resource_clusters: false` only disables writes.
+subfolder. Existing subfolder names are preserved when they fit within 255 UTF-8
+bytes. Longer names use `resource_groups_<hash>`, where `<hash>` is a 16-character
+SHA-256 prefix derived from the ordered, resolved `RESOURCE_GROUPS` paths, so long
+paths or lists of paths do not exceed the filesystem's directory-name limit.
+Reading and writing are separate: set `use_resource_clusters_cache` to `false` to
+recompute; `cache_resource_clusters: false` only disables writes.
 
-Keys include region, technology, cluster settings, timezone, weather year, and
-metadata/profile file hashes. The site-map file is not separately hashed. After
+Keys include region, technology, cluster settings, timezone, weather year,
+whether the clusters were preclustered, target and fallback dollar years, zone
+set, a profile-processing version, and metadata/profile file hashes. The version
+changes when PowerGenome changes how cached profiles are processed (for example,
+how they are shifted from UTC), so upgrading PowerGenome may regenerate caches
+once; old cache files are not reused but are not deleted automatically. The
+site-map file is not separately hashed. After
 changing a site map, remove the affected cache files before regenerating them;
 disabling reads alone recomputes but does not overwrite existing same-key files.
 
