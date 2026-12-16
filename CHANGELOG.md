@@ -42,6 +42,10 @@ and this project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Cluster-assignment cache directory names longer than 255 UTF-8 bytes now use a
+  short hash of the ordered, resolved `RESOURCE_GROUPS` paths, avoiding
+  "File name too long" errors for long paths or lists of resource-group folders.
+  Existing cache directory names within the limit are unchanged.
 - Existing generators are no longer counted once per zone set when the
   plant-region map has a row for each zone set (as PowerGenome-data's
   `plant_region_map.csv` now does) and the settings do not pick one. A
