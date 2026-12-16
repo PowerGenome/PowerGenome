@@ -3165,6 +3165,13 @@ Matching values are applied to generator rows before output formatting.</p>
 </table>
 <p>Non-null parameter values are applied to matching rows. The v6 output writer
 then splits those rows into resource files and may omit empty columns.</p>
+<p><code>Min_Duration</code> and <code>Max_Duration</code> apply to existing and new-build resources
+alike, and GenX and Macro enforce them on total capacity. PowerGenome logs a
+warning that lists each existing storage resource whose
+<code>Existing_Cap_MWh / Existing_Cap_MW</code> falls outside these bounds, because the
+model must retire capacity to meet them, or is infeasible if the resource
+cannot retire. The check skips a missing bound and a <code>Max_Duration</code> of zero or
+less.</p>
 <hr />
 <h2 id="transmission-constraints-transmission_constraints">Transmission constraints (<code>transmission_constraints</code>)<a class="headerlink" href="#transmission-constraints-transmission_constraints" title="Permanent link">&para;</a></h2>
 <p>Existing inter-regional transfer capacities. Used to build <code>Network.csv</code>.</p>
