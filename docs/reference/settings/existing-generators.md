@@ -318,6 +318,31 @@ Expected columns:
 
 - `plant_id`: Plant identifier
 - `region`: Region name (matching `model_regions`)
+- `zone_set` (optional): Zone set the row belongs to
+
+Each `plant_id` must appear exactly once in the rows PowerGenome uses.
+Generators are joined to this table on `plant_id` alone, so a duplicate row
+would copy every generator at that plant and count its capacity twice.
+PowerGenome raises an error instead, and `validate_powergenome` reports it.
+
+PowerGenome-data's `plant_region_map.csv` has one row per plant for each zone
+set. Pick one zone set, either by setting [`zone_set`](regions.md#zone_set) or
+by filtering the table:
+
+```yaml
+zone_set: z134
+plant_region_table: plant_region_map.csv
+```
+
+```yaml
+plant_region_table:
+  table_name: plant_region_map.csv
+  filters:
+    - - [zone_set, 'in', [z134]]
+```
+
+The PowerGenome tools app writes the filtered form. Hand-written settings need
+one of the two.
 
 ## Example Configuration
 
