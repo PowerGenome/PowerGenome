@@ -1644,6 +1644,11 @@ class TestCheckPlantRegionMap:
 
         assert _check_plant_region_map({}, FakeDM()) == []
 
+    def test_skips_if_columns_missing(self):
+        """Missing columns are a schema problem for other checks, not this one."""
+        df = pd.DataFrame({"plant_id": [1, 1]})
+        assert _check_plant_region_map({}, self._dm(df)) == []
+
     def test_several_zone_sets_without_setting_is_error(self):
         results = _check_plant_region_map({}, self._dm(self._zone_set_map()))
         assert len(results) == 1
