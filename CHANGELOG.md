@@ -34,6 +34,14 @@ and this project adheres to Semantic Versioning.
   to meet them, or make the model infeasible when they cannot retire. For
   example, the ReEDS-based table sets 8-20 hours for pumped hydro, while several
   existing pumped hydro clusters report 4-76 hours (#546).
+- The documentation covers PowerGenome-data release `2026.12.15.v1` (Zenodo
+  records 25256662, 25256813 and 25256713). A new section in "Where data files
+  go" lists the settings the release needs: `zone_set` for the existing resource
+  groups and the plant-region map, which all hold both `z134` and `z90`; a
+  `zone_set` filter on six other core tables; `weather_year`, since the data now
+  covers 15 weather years (2007-2013
+  and 2016-2023); and the demand table's new model years (2021 and every fifth
+  year from 2025 to 2050) and scenario name (`EER2025_IRAlow`).
 
 ### Changed
 
@@ -47,6 +55,23 @@ and this project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Cluster-assignment cache directory names longer than 255 UTF-8 bytes now use a
+  short hash of the ordered, resolved `RESOURCE_GROUPS` paths, avoiding
+  "File name too long" errors for long paths or lists of resource-group folders.
+  Existing cache directory names within the limit are unchanged.
+- Existing generators are no longer counted once per zone set when the
+  plant-region map has a row for each zone set (as PowerGenome-data's
+  `plant_region_map.csv` now does) and the settings do not pick one. A
+  plant-region map with a `zone_set` column now follows the `zone_set` setting,
+  like resource group metadata, and any `plant_id` still listed more than once
+  raises an error, which `validate_powergenome` also reports. Before, a plant in
+  a region name shared by two zone sets had its capacity counted twice without
+  warning.
+- Load profiles with several weather years are now always stacked in ascending
+  weather-year order, with hours in `time_index` order within each year,
+  matching distributed PV and resource profiles. Before, when `weather_year`
+  was not set (or was an unsorted list), load could be stacked in a different
+  order, silently pairing one year's load with another year's weather.
 - Renewable clustering with `clustering_n_jobs` greater than 1 no longer fails
   with "DataManager not initialized" when resource group interconnection costs
   are converted to `target_usd_year`. Worker processes now rebuild the
@@ -223,6 +248,8 @@ and this project adheres to Semantic Versioning.
 - The first planning period of every case now writes zeros for the `Min_Retired_*` columns. It previously tracked the first *iteration* of the year/case loop instead of each case's first period, so with more than one case in a run every case except the first asked GenX to retire capacity that its own first period still needed.
 - Multi-period runs now stop with a descriptive error when a planning period requires retiring more capacity than a resource had available in the case's first period, or requires retiring a resource that is not in the first period at all, instead of leaving the user to debug an infeasible GenX model. `powergenome.GenX.check_retirement_budget` tracks each case's remaining capacity across periods; the message names the offending resources and points at the `retirement_year` column of the generation input data and `region_wind_pv_cap_fn`, the usual causes.
 - Documentation examples corrected to match the actual settings schema. Removed the nonexistent `atb_cost_case`, `default_growth_rate`, `distributed_gen_values`, `max_network_reinforcement_mw`, `tx_expansion_per_mw`, `enforce_constraints`, `retirement_ages`, and `atb_modifiers` settings from the docs, and the nonexistent `--num_workers` and `--filter` CLI flags. Corrected `renewable_clusters` to `renewables_clusters`, documented the `resource_modifiers` short-name + `technology`/`tech_detail` format, the `tx_expansion_per_period`/`tx_expansion_mw_per_period` transmission expansion settings, and the `growth_scenario`/`alt_growth_rate` demand-growth settings. Marked the legacy `new_gen_not_available` setting as validated-only (not applied) and the `new_gen_not_available` region-restriction guidance as ineffective.
+- Hourly renewable and hydro profiles built from resource groups with more than one site are now shifted from UTC correctly. `ResourceGroup.get_clusters` called `np.roll` without an `axis`, which flattened the site-by-hour array and rolled it as one long series, so the first or last `utc_offset` hours of each site's profile came from the neighbouring site. Each site is now rolled within its own profile before clusters are averaged. This affects preclustered new-build renewables and existing VRE/hydro profiles in model regions that contain more than one site, and changes only the boundary hours of those profiles. The renewable cluster cache key now also includes the weather year, whether the clusters were preclustered, and a profile-transform version (`powergenome.new_build.PROFILE_TRANSFORM_VERSION`), so caches written with the old roll are regenerated once instead of silently reused, and preclustered and site-assignment caches no longer share file names. The readable name in `hash_map.csv` now includes the weather year as well.
+- Time-specific supplemental demand is now added to the correct hours when demand response load is also added from `demand_response_fn`. `add_demand_response_resource_load` added 1 to a time index that was already 1-based, so when `add_supplemental_demand` later aligned rows by `time_index` (the user-supplied load path), hour 1 received nothing and every other value landed one hour early. The time index is now left unchanged. Hourly load was otherwise unaffected because later steps align by position.
 
 ## [0.8.0] - 2026-09-01
 

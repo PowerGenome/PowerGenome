@@ -344,14 +344,14 @@ download_zenodo_data IDENTIFIER [IDENTIFIER ...] --destination PATH
 
 | Form | Example |
 |------|---------|
-| Record ID | `22233228` |
+| Record ID | `25256662` |
 | DOI | `10.5281/zenodo.4426096` |
 | DOI with prefix | `doi:10.5281/zenodo.4426096` |
 | DOI URL | `https://doi.org/10.5281/zenodo.4426096` |
-| Web URL | `https://zenodo.org/records/22233228` |
-| Legacy web URL | `https://zenodo.org/record/22233228` |
-| API URL | `https://zenodo.org/api/records/22233228` |
-| Single-file URL | `https://zenodo.org/records/22233228/files/cpi_data.csv` |
+| Web URL | `https://zenodo.org/records/25256662` |
+| Legacy web URL | `https://zenodo.org/record/25256662` |
+| API URL | `https://zenodo.org/api/records/25256662` |
+| Single-file URL | `https://zenodo.org/records/25256662/files/cpi_data.csv` |
 | Sandbox URL | `https://sandbox.zenodo.org/records/1234` |
 
 Concept DOIs resolve to the latest version of a record by following the
@@ -384,7 +384,7 @@ when `--destination` is not given. This is the same value passed to
 **Default**: None
 
 ```bash
-download_zenodo_data 22233228 -sf settings
+download_zenodo_data 25256662 -sf settings
 ```
 
 `-d` wins when both options are provided. If neither option supplies a
@@ -402,7 +402,7 @@ record**, so heterogeneous records need separate invocations.
 **Default**: All files, or the one file named in a single-file URL
 
 ```bash
-download_zenodo_data 22233228 -d data --file '*.csv' --file '*.parquet'
+download_zenodo_data 25256662 -d data --file '*.csv' --file '*.parquet'
 ```
 
 #### `--overwrite`
@@ -440,7 +440,7 @@ Number of concurrent downloads.
 A value below 1 is rejected with exit code 2.
 
 ```bash
-download_zenodo_data 22233228 -d data --jobs 8
+download_zenodo_data 25256662 -d data --jobs 8
 ```
 
 #### `--dry-run`
@@ -461,7 +461,7 @@ downloading. Fields are tab-separated: `key`, `size in bytes`, `checksum`.
 **Default**: False
 
 ```bash
-download_zenodo_data 22233228 --list-files
+download_zenodo_data 25256662 --list-files
 ```
 
 #### `--sandbox`
@@ -512,14 +512,14 @@ Logging verbosity.
 
 ```bash
 # Download the PowerGenome input data record into data_location from settings
-download_zenodo_data 10.5281/zenodo.22233228 -sf settings
+download_zenodo_data 10.5281/zenodo.25256662 -sf settings
 
 # Download only CSV and Parquet files from the renewable profiles record
-download_zenodo_data 22235855 -d data/zenodo --file '*.csv' --file '*.parquet'
+download_zenodo_data 25256813 -d data/zenodo --file '*.csv' --file '*.parquet'
 
 # Inspect a record without downloading anything
-download_zenodo_data 22233228 --list-files
-download_zenodo_data 22233228 -d data --dry-run
+download_zenodo_data 25256662 --list-files
+download_zenodo_data 25256662 -d data --dry-run
 ```
 
 ### Download behavior

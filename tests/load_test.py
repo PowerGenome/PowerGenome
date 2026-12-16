@@ -316,6 +316,48 @@ def test_make_load_curves_all_weather_years(monkeypatch):
     assert list(out["R1"]) == [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0]
 
 
+@pytest.mark.parametrize("weather_year", [None, [2013, 2012]])
+def test_make_load_curves_weather_years_ascending(monkeypatch, weather_year):
+    """Load is stacked in ascending weather-year order, like PV and resource profiles.
+
+    Neither an unordered ``SELECT DISTINCT`` nor an unsorted ``weather_year``
+    setting may change the order, or load would run against another year's
+    weather. Rows also arrive with hours shuffled inside each weather year, and
+    hours must come out in ``time_index`` order within each year.
+    """
+
+    def fake_get_data(table_name, columns=None, filters=None, query=None):
+        if query is not None:
+            if "SELECT DISTINCT weather_year" in query:
+                return pd.DataFrame({"weather_year": [2013, 2012]})
+            return pd.DataFrame(
+                {"name": ["year", "region", "time_index", "load_mw", "weather_year"]}
+            )
+        return pd.DataFrame(
+            {
+                "year": [2020] * 8,
+                "region": ["R1"] * 8,
+                "time_index": [3, 1, 4, 2, 2, 4, 1, 3],
+                "load_mw": [70.0, 50.0, 80.0, 60.0, 20.0, 40.0, 10.0, 30.0],
+                "weather_year": [2013] * 4 + [2012] * 4,
+            }
+        )
+
+    monkeypatch.setattr(lp_mod, "get_data", _with_year_query(fake_get_data))
+
+    settings = {
+        "model_regions": ["R1"],
+        "model_year": 2020,
+        "region_aggregations": {},
+        "utc_offset": 0,
+    }
+    if weather_year is not None:
+        settings["weather_year"] = weather_year
+
+    out = _make_load_curves(settings)
+    assert list(out["R1"]) == [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0]
+
+
 # ---------------------------------------------------------------------------
 # Tests for supplemental demand (integrated into make_load_curves)
 #
@@ -1369,3 +1411,58 @@ def test_make_load_curves_supplemental_after_last_year_warns(monkeypatch, caplog
         )
     assert list(out["R1"]) == pytest.approx([150.0, 150.0])
     assert "ends in 2030" in caplog.text
+
+
+# ── Demand response time index ──────────────────────────────────────────────
+
+
+def _dr_settings():
+    return {
+        "input_folder": ".",
+        "demand_response_fn": "dr.csv",
+        "model_year": 2030,
+        "flexible_demand_resources": {2030: {"ev": {}}},
+        "demand_response": "s",
+    }
+
+
+def test_add_demand_response_keeps_time_index(monkeypatch):
+    """Adding DR load must not renumber the 1-based time index."""
+    dr = pd.DataFrame({"R1": [10.0, 0.0, 0.0, 0.0, 0.0, 0.0]})
+    monkeypatch.setattr(lp_mod, "make_demand_response_profiles", lambda *a: dr)
+    lc = _base_load_curves(n_hours=6, regions=("R1",))
+
+    out = lp_mod.add_demand_response_resource_load(lc, _dr_settings())
+
+    assert list(out.index) == [1, 2, 3, 4, 5, 6]
+    assert out.index.name == "time_index"
+    assert list(out["R1"]) == [110.0, 100.0, 100.0, 100.0, 100.0, 100.0]
+
+
+def test_demand_response_then_supplemental_demand_alignment(monkeypatch):
+    """Time-specific supplemental demand lands on the right hours after DR."""
+    dr = pd.DataFrame({"R1": [10.0, 0.0, 0.0, 0.0, 0.0, 0.0]})
+    supp = pd.DataFrame(
+        {
+            "region": ["R1", "R1", "R1"],
+            "time_index": [1, 3, 6],
+            "load_mw": [0.0, 30.0, 60.0],
+        }
+    )
+    monkeypatch.setattr(lp_mod, "make_demand_response_profiles", lambda *a: dr)
+    monkeypatch.setattr(lp_mod, "list_tables", lambda: ["supplemental_demand"])
+    monkeypatch.setattr(
+        lp_mod,
+        "get_data",
+        lambda table_name, columns=None, filters=None, query=None: (
+            pd.DataFrame({"name": ["region", "time_index", "load_mw"]})
+            if query is not None
+            else supp
+        ),
+    )
+    lc = _base_load_curves(n_hours=6, regions=("R1",))
+
+    lc = lp_mod.add_demand_response_resource_load(lc, _dr_settings())
+    out = add_supplemental_demand(lc, model_year=2030, model_regions=["R1"])
+
+    assert list(out["R1"].values) == [110.0, 100.0, 130.0, 100.0, 100.0, 160.0]

@@ -55,7 +55,11 @@ from powergenome.new_build import (
 )
 from powergenome.params import DATA_PATHS, build_resource_clusters
 from powergenome.price_adjustment import inflation_price_adjustment
-from powergenome.resource_clusters import MissingProfileCoverage, map_eia_technology
+from powergenome.resource_clusters import (
+    MissingProfileCoverage,
+    choose_zone_set,
+    map_eia_technology,
+)
 from powergenome.util import (
     find_region_col,
     map_agg_region_names,
@@ -1561,6 +1565,85 @@ def fill_num_regional_clusters(
     return _num_clusters
 
 
+def select_plant_regions(
+    plant_region_map: pd.DataFrame, zone_set: Optional[str] = None
+) -> pd.DataFrame:
+    """Limit the plant region map to one zone set and check one row per plant.
+
+    Generators are joined to this table on ``plant_id`` alone, so a plant listed
+    more than once would have every generator copied, once per row, and its
+    capacity counted more than once.
+
+    Parameters
+    ----------
+    plant_region_map : pd.DataFrame
+        The ``plant_region`` table, with ``plant_id`` and ``region`` columns and
+        optionally a ``zone_set`` column.
+    zone_set : Optional[str], optional
+        The ``zone_set`` setting. When the table has a ``zone_set`` column, only
+        rows for this zone set are kept (see
+        :func:`powergenome.resource_clusters.choose_zone_set`). By default None.
+
+    Returns
+    -------
+    pd.DataFrame
+        The table limited to one zone set, if it has a ``zone_set`` column.
+
+    Raises
+    ------
+    ValueError
+        The table holds several zone sets and ``zone_set`` is unset, ``zone_set``
+        is not in the table, or a ``plant_id`` appears more than once.
+
+    Examples
+    --------
+    >>> df = pd.DataFrame(
+    ...     {"plant_id": [1, 1], "region": ["p1", "p1"], "zone_set": ["z134", "z90"]}
+    ... )
+    >>> select_plant_regions(df, "z90")["zone_set"].tolist()
+    ['z90']
+    >>> select_plant_regions(df)
+    Traceback (most recent call last):
+    ...
+    ValueError: The plant_region table holds zone sets ['z134', 'z90']. Set 'zone_set' to choose one.
+    """
+    has_zone_set = "zone_set" in plant_region_map.columns
+    if has_zone_set:
+        selected = choose_zone_set(
+            plant_region_map["zone_set"].dropna().unique(),
+            zone_set,
+            "The plant_region table",
+        )
+        if selected is not None:
+            plant_region_map = plant_region_map.loc[
+                plant_region_map["zone_set"].astype(str) == selected
+            ]
+
+    ids = plant_region_map["plant_id"]
+    dup_mask = ids.notna() & ids.duplicated(keep=False)
+    if dup_mask.any():
+        dups = plant_region_map.loc[dup_mask]
+        n_plants = dups["plant_id"].nunique()
+        examples = (
+            dups.groupby("plant_id")["region"]
+            .apply(lambda r: sorted(r.astype(str)))
+            .head(5)
+        )
+        example_text = "; ".join(
+            f"plant {pid}: {', '.join(regions)}" for pid, regions in examples.items()
+        )
+        where = f" in zone set '{selected}'" if has_zone_set and selected else ""
+        raise ValueError(
+            f"The plant_region table lists {n_plants} plant_id value(s) more than "
+            f"once{where} (for example {example_text}). Generators are joined to "
+            "this table on plant_id, so every generator at these plants would be "
+            "counted once per row. Each plant_id must appear exactly once. If the "
+            "table holds several zone sets, give it a zone_set column and set "
+            "'zone_set', or filter the table to one zone set in plant_region_table."
+        )
+    return plant_region_map
+
+
 def label_retired_gens(
     gen_df: pd.DataFrame, start_year: int, end_year: int
 ) -> pd.DataFrame:
@@ -2282,7 +2365,9 @@ class GeneratorClusters:
                 self.settings.get("resource_attr_modifiers", {}),
             )
         )
-        plant_region_map = get_data("plant_region")
+        plant_region_map = select_plant_regions(
+            get_data("plant_region"), self.settings.get("zone_set")
+        )
         gen_df = pd.merge(gen_df, plant_region_map, on="plant_id")
         self.results, self.all_gens = (
             map_agg_region_names(

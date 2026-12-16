@@ -2,6 +2,8 @@
 
 import json
 import logging
+import re
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -302,6 +304,67 @@ class TestTestProfiles:
             rg.test_profiles()
 
 
+# ── get_clusters UTC-offset shifting ──────────────────────────────────
+
+
+def _two_site_group(site_values):
+    """ResourceGroup with sites 0 (1 MW) and 1 (2 MW) and 8760-hour profiles."""
+    metadata = pd.DataFrame(
+        {"id": [0, 1], "region": ["A", "A"], "capacity_mw": [1.0, 2.0]}
+    )
+    profiles = pd.concat(
+        [
+            pd.DataFrame(
+                {"site_id": sid, "time_index": range(1, 8761), "value": values}
+            )
+            for sid, values in site_values.items()
+        ],
+        ignore_index=True,
+    )
+    return ResourceGroup(
+        {"technology": "utilitypv"}, metadata=metadata, profiles=profiles
+    )
+
+
+class TestGetClustersUtcOffset:
+    """The UTC offset must roll each site's profile within that site only."""
+
+    @pytest.mark.parametrize("utc_offset", [0, 1, -5])
+    def test_constant_sites_stay_constant_unclustered(self, utc_offset):
+        rg = _two_site_group({0: np.full(8760, 1.0), 1: np.full(8760, 2.0)})
+
+        clusters = rg.get_clusters(max_clusters=2, utc_offset=utc_offset)
+
+        profiles = {idx[0]: row["profile"] for idx, row in clusters.iterrows()}
+        np.testing.assert_array_equal(profiles[0], np.full(8760, 1.0))
+        np.testing.assert_array_equal(profiles[1], np.full(8760, 2.0))
+
+    @pytest.mark.parametrize("utc_offset", [0, 1, -5])
+    def test_constant_sites_stay_constant_weighted(self, utc_offset):
+        rg = _two_site_group({0: np.full(8760, 1.0), 1: np.full(8760, 2.0)})
+
+        clusters = rg.get_clusters(max_clusters=1, utc_offset=utc_offset)
+
+        assert len(clusters) == 1
+        # Capacity-weighted mean of 1.0 (1 MW) and 2.0 (2 MW).
+        np.testing.assert_allclose(
+            clusters["profile"].iloc[0], np.full(8760, 5.0 / 3.0)
+        )
+
+    @pytest.mark.parametrize("utc_offset", [1, -5])
+    def test_each_site_rolls_within_itself(self, utc_offset):
+        site_values = {0: np.arange(8760.0), 1: np.arange(8760.0) + 10000.0}
+        rg = _two_site_group(site_values)
+
+        clusters = rg.get_clusters(max_clusters=2, utc_offset=utc_offset)
+
+        for idx, row in clusters.iterrows():
+            site = idx[0]
+            np.testing.assert_array_equal(
+                row["profile"], np.roll(site_values[site], utc_offset)
+            )
+
+
 # ── Profile path resolution (single path or list) ─────────────────────
 
 
@@ -466,6 +529,138 @@ class TestBuildResourceClusters:
             build_resource_clusters(group_path=g)
 
 
+class TestResourceGroupCacheSubfolder:
+    @pytest.mark.parametrize(
+        "paths, expected",
+        [
+            ("groups/wind", "groups_wind"),
+            (Path("groups/wind"), "groups_wind"),
+            ("groups\\wind", "groups_wind"),
+            (["groups/wind", Path("groups/solar")], "groups_wind__groups_solar"),
+            (None, "None"),
+            ([], ""),
+            (["a" * 126, "b" * 127], "a" * 126 + "__" + "b" * 127),
+            ("\u00e9" * 127, "\u00e9" * 127),
+        ],
+    )
+    def test_preserves_legacy_names_within_byte_limit(self, paths, expected):
+        from powergenome.new_build import _resource_group_cache_subfolder
+
+        assert _resource_group_cache_subfolder(paths) == expected
+
+    @pytest.mark.parametrize(
+        "paths",
+        [
+            ["a" * 126, "b" * 128],
+            ["a" * 126, "\u00e9" * 64],
+            Path("a" * 128) / ("b" * 128),
+        ],
+    )
+    def test_hashes_names_exceeding_byte_limit(self, paths):
+        from powergenome.new_build import _resource_group_cache_subfolder
+
+        name = _resource_group_cache_subfolder(paths)
+
+        assert re.fullmatch(r"resource_groups_[0-9a-f]{16}", name)
+        assert len(name.encode("utf-8")) <= 255
+        assert name == _resource_group_cache_subfolder(paths)
+
+    def test_hash_uses_resolved_paths_and_preserves_order(self, tmp_path):
+        from powergenome.new_build import _resource_group_cache_subfolder
+
+        parent = tmp_path / ("a" * 100) / ("b" * 100)
+        wind = parent / "wind" / "groups"
+        solar = parent / "solar" / "groups"
+        name = _resource_group_cache_subfolder([wind, solar])
+
+        assert name == _resource_group_cache_subfolder(
+            [str(wind), str(solar / ".." / "groups")]
+        )
+        assert name != _resource_group_cache_subfolder([solar, wind])
+        assert name != _resource_group_cache_subfolder([wind, parent / "groups"])
+        assert _resource_group_cache_subfolder(wind) == _resource_group_cache_subfolder(
+            [str(wind)]
+        )
+
+    def test_hash_distinguishes_paths_before_separator_replacement(self, tmp_path):
+        from powergenome.new_build import _resource_group_cache_subfolder
+
+        parent = tmp_path / ("a" * 100) / ("b" * 100)
+
+        assert _resource_group_cache_subfolder(
+            parent / "wind" / "groups"
+        ) != _resource_group_cache_subfolder(parent / "wind_groups")
+
+    def test_long_resource_group_paths_cache_and_reuse_clusters(
+        self, tmp_path, monkeypatch
+    ):
+        from powergenome import new_build
+
+        group = tmp_path / "project" / ("resource_groups_" + "w" * 80)
+        existing_group = (
+            tmp_path
+            / "checkouts"
+            / ("worktree_" + "x" * 80)
+            / "existing_resource_groups"
+        )
+        group.mkdir(parents=True)
+        existing_group.mkdir(parents=True)
+        (group / "wind.json").write_text(
+            json.dumps(
+                {
+                    "technology": "landbasedwind",
+                    "existing": False,
+                    "metadata": "meta.csv",
+                    "profiles": "profiles.parquet",
+                }
+            )
+        )
+        (group / "meta.csv").write_text(
+            "region,capacity_mw,cpa_id,interconnect_annuity\nA,10,a1,1000\n"
+        )
+        pd.DataFrame({"a1": np.full(8760, 0.2)}).to_parquet(group / "profiles.parquet")
+        (existing_group / "hydro.json").write_text(
+            json.dumps(
+                {"technology": "hydro", "existing": True, "metadata": "meta.csv"}
+            )
+        )
+        (existing_group / "meta.csv").write_text("id,region,capacity_mw\n1,A,5\n")
+
+        paths = [group, existing_group]
+        legacy_name = "__".join(
+            str(p).replace("/", "_").replace("\\", "_") for p in paths
+        )
+        assert len(legacy_name.encode("utf-8")) > 255
+        settings = {
+            "RESOURCE_GROUPS": paths,
+            "input_folder": tmp_path / "inputs",
+            "renewables_clusters": [{"region": "A", "technology": "landbasedwind"}],
+        }
+        df = pd.DataFrame(
+            {"technology": ["LandbasedWind_Class1_Moderate"], "region": ["A"]}
+        )
+
+        result = new_build.add_renewables_clusters(
+            df, "A", settings, cache_results=True, use_cache=False
+        )
+
+        (cache_folder,) = (tmp_path / "inputs" / "cluster_assignments").iterdir()
+        assert len(cache_folder.name.encode("utf-8")) <= 255
+        assert len(list(cache_folder.glob("*_cluster_data.parquet"))) == 1
+        assert len(list(cache_folder.glob("*_site_assn.parquet"))) == 1
+        assert (cache_folder / "hash_map.csv").is_file()
+        assert result["Max_Cap_MW"].sum() == pytest.approx(10)
+
+        def fail_recompute(*args, **kwargs):
+            pytest.fail("Cached clusters should be reused, not recomputed")
+
+        monkeypatch.setattr(new_build, "assign_site_cluster", fail_recompute)
+        cached = new_build.add_renewables_clusters(
+            df, "A", settings, cache_results=False, use_cache=True
+        )
+        pd.testing.assert_frame_equal(cached, result)
+
+
 class TestZoneSetFilter:
     """One metadata file can hold several zone sets that reuse region names."""
 
@@ -571,8 +766,11 @@ class TestZoneSetFilter:
 
     def test_new_build_cache_key_depends_on_zone_set(self, tmp_path):
         """A cache warmed for one zone set must not be reused for another, and an
-        unset zone set must keep the cache key used before zone sets existed."""
-        from powergenome.new_build import add_renewables_clusters
+        unset zone set must leave the zone set out of the cache key."""
+        from powergenome.new_build import (
+            PROFILE_TRANSFORM_VERSION,
+            add_renewables_clusters,
+        )
         from powergenome.util import calculate_file_hash, hash_string_sha256
 
         group = tmp_path / "groups"
@@ -628,8 +826,7 @@ class TestZoneSetFilter:
         with pytest.raises(ValueError, match="Set 'zone_set'"):
             run(None)
 
-        # Unset zone set with one in the file: the key matches the pre-zone_set
-        # formula, so existing caches stay valid.
+        # Unset zone set with one in the file: the key has no zone set suffix.
         (group / "meta.csv").write_text(
             "zone_set,region,capacity_mw,cpa_id,interconnect_annuity\n"
             "z1,A,10,a1,1000\n"
@@ -639,11 +836,12 @@ class TestZoneSetFilter:
             f"{calculate_file_hash(group / 'meta.csv')}_"
             f"{calculate_file_hash(group / 'profiles.parquet')}"
         )
-        legacy_key = hash_string_sha256(
-            f"A_LandbasedWind_Class1_Moderate__technology_landbasedwind__UTC0_weather_yearall"
+        no_zone_set_key = hash_string_sha256(
+            f"A_LandbasedWind_Class1_Moderate__technology_landbasedwind__UTC0"
+            f"_weather_yearall_preclusterFalse_v{PROFILE_TRANSFORM_VERSION}"
             f"_file_{data_file_hash}"
         )
-        assert (cache_folder / f"{legacy_key}_cluster_data.parquet").exists()
+        assert (cache_folder / f"{no_zone_set_key}_cluster_data.parquet").exists()
         names = pd.read_csv(cache_folder / "hash_map.csv")["name"]
         assert names.str.endswith("_zone_setz1").sum() == 1
         assert names.str.endswith("_zone_setz2").sum() == 1
