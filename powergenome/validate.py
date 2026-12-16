@@ -599,6 +599,18 @@ def _check_fuel_consistency(settings: dict) -> List[ValidationResult]:
 # Phase 1 entry point
 # ──────────────────────────────────────────────────────────────────────────────
 
+
+def _check_variable_resources(settings: dict) -> List[ValidationResult]:
+    """ERROR if the merged variable resource registry is invalid."""
+    from powergenome.variable_resources import VariableResourceError, get_registry
+
+    try:
+        get_registry(settings)
+    except VariableResourceError as exc:
+        return [_err("variable_resources", str(exc))]
+    return []
+
+
 _PHASE1_CHECKS = [
     _check_required_keys,
     _check_year_list_consistency,
@@ -608,6 +620,7 @@ _PHASE1_CHECKS = [
     _check_region_consistency,
     _check_model_tag_coverage,
     _check_fuel_consistency,
+    _check_variable_resources,
 ]
 
 

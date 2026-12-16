@@ -2,7 +2,6 @@ import copy
 import json
 import logging
 import os
-import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Union
 
@@ -14,6 +13,11 @@ import pyarrow.parquet as pq
 import scipy.cluster.hierarchy
 
 from powergenome.util import find_region_col, read_tidy_profiles_wide
+from powergenome.variable_resources import (  # noqa: F401 (_normalize re-exported)
+    VariableResourceRegistry,
+    _normalize,
+    default_registry,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,93 +39,15 @@ MERGE = {
     "weight": CAPACITY,
     "uniques": ["region", "metro_id"],
 }
-NREL_ATB_TECHNOLOGY_MAP = {
-    ("utilitypv", None): {"technology": "utilitypv"},
-    ("landbasedwind", None): {"technology": "landbasedwind"},
-    ("offshorewind", None): {"technology": "offshorewind"},
-    ("geothermal", "hydrobinary"): {
-        "technology": "geothermal",
-        "type": "geohydrobinary",
-    },
-    ("geothermal", "hydroflash"): {"technology": "geothermal", "type": "geohydroflash"},
-    ("geothermal", "nfegsflash"): {"technology": "geothermal", "type": "egs"},
-    ("hydropower", None): {"technology": "hydro"},
-    **{
-        ("offshorewind", f"otrg{x}"): {
-            "technology": "offshorewind",
-            "turbine_type": "fixed",
-        }
-        for x in range(1, 8)
-    },
-    **{
-        ("offshorewind", f"class{x}"): {
-            "technology": "offshorewind",
-            "turbine_type": "fixed",
-        }
-        for x in range(1, 8)
-    },
-    **{
-        ("offshorewind", f"otrg{x}"): {
-            "technology": "offshorewind",
-            "turbine_type": "floating",
-        }
-        for x in range(8, 16)
-    },
-    **{
-        ("offshorewind", f"class{x}"): {
-            "technology": "offshorewind",
-            "turbine_type": "floating",
-        }
-        for x in range(8, 16)
-    },
-}
-EIA_TECHNOLOGY_MAP = {
-    "conventionalhydroelectric": {"technology": "hydro", "small": False},
-    "runofriverhydroelectric": {"technology": "hydro", "small": True},
-    # "smallhydroelectric": {"technology": "hydro", "small": True},
-    "onshorewindturbine": {"technology": "landbasedwind"},
-    "offshorewindturbine": {"technology": "offshorewind"},
-    "solarphotovoltaic": {"technology": "utilitypv"},
-    "hydnd": {"technology": "hydro", "type": "hydend"},
-    "hydd": {"technology": "hydro", "type": "hydd"},
-    "hyded": {"technology": "hydro", "type": "hyded"},
-    "hydend": {"technology": "hydro", "type": "hydend"},
-    "hydnd": {"technology": "hydro", "type": "hydnd"},
-    "hydnpd": {"technology": "hydro", "type": "hydnpd"},
-    "hydnpnd": {"technology": "hydro", "type": "hydnpnd"},
-    "hydsd": {"technology": "hydro", "type": "hydsd"},
-    "hydsnd": {"technology": "hydro", "type": "hydsnd"},
-    "hydud": {"technology": "hydro", "type": "hydud"},
-    "hydund": {"technology": "hydro", "type": "hydund"},
-    "wind-ons": {"technology": "landbasedwind"},
-    "upv": {"technology": "utilitypv"},
-    "pvb": {"technology": "utilitypv"},
-}
 
 
-def _normalize(x: Optional[str]) -> Optional[str]:
+def map_technologies(
+    tech: str,
+    detail: str = None,
+    registry: Optional[VariableResourceRegistry] = None,
+) -> Dict[str, Any]:
     """
-    Normalize string to lowercase, no whitespace, and no underscores.
-
-    Examples
-    --------
-    >>> _normalize('Offshore Wind')
-    'offshorewind'
-    >>> _normalize('OffshoreWind')
-    'offshorewind'
-    >>> _normalize('Offshore_Wind')
-    'offshorewind'
-    >>> _normalize(None) is None
-    True
-    """
-    if not x:
-        return x
-    return re.sub(r"\s+|_", "", x.lower())
-
-
-def map_technologies(tech: str, detail: str = None) -> Dict[str, Any]:
-    """
-    Map NREL ATB technology to resource groups.
+    Map a new-build technology and detail to resource group keys.
 
     Parameters
     ----------
@@ -129,6 +55,8 @@ def map_technologies(tech: str, detail: str = None) -> Dict[str, Any]:
         Technology.
     detail
         Technology detail.
+    registry
+        Variable resource registry. Defaults to the packaged registry.
 
     Returns
     -------
@@ -145,7 +73,7 @@ def map_technologies(tech: str, detail: str = None) -> Dict[str, Any]:
     {'technology': 'offshorewind'}
     >>> map_technologies('OffShoreWind', 'OTRG3')
     {'technology': 'offshorewind', 'turbine_type': 'fixed'}
-    >>> map_technologies('OffShoreWind', 'OTRG7')
+    >>> map_technologies('OffShoreWind', 'OTRG8')
     {'technology': 'offshorewind', 'turbine_type': 'floating'}
     >>> map_technologies('Hydropower')
     {'technology': 'hydro'}
@@ -154,23 +82,23 @@ def map_technologies(tech: str, detail: str = None) -> Dict[str, Any]:
     >>> map_technologies('Unknown')
     {}
     """
-    tech = _normalize(tech)
-    detail = _normalize(detail)
-    group = {}
-    for k, v in NREL_ATB_TECHNOLOGY_MAP.items():
-        if (tech == k[0] or not k[0]) and (detail == k[1] or not k[1]):
-            group.update(v)
-    return group
+    registry = registry or default_registry()
+    entry = registry.match_new_build(tech, detail)
+    return dict(entry.resource_group) if entry else {}
 
 
-def map_eia_technology(tech: str) -> Dict[str, Any]:
+def map_eia_technology(
+    tech: str, registry: Optional[VariableResourceRegistry] = None
+) -> Dict[str, Any]:
     """
-    Map EIA technology to resource groups.
+    Map an existing generator technology to resource group keys.
 
     Parameters
     ----------
     tech
         Technology.
+    registry
+        Variable resource registry. Defaults to the packaged registry.
 
     Returns
     -------
@@ -189,17 +117,14 @@ def map_eia_technology(tech: str) -> Dict[str, Any]:
     {'technology': 'offshorewind'}
     >>> map_eia_technology('Conventional Hydroelectric')
     {'technology': 'hydro', 'small': False}
-    >>> map_eia_technology('Small Hydroelectric')
+    >>> map_eia_technology('Run of River Hydroelectric')
     {'technology': 'hydro', 'small': True}
     >>> map_eia_technology('Unknown')
     {}
     """
-    tech = _normalize(tech)
-    group = {}
-    for k, v in EIA_TECHNOLOGY_MAP.items():
-        if tech == k or not k:
-            group.update(v)
-    return group
+    registry = registry or default_registry()
+    entry = registry.match_existing(tech)
+    return dict(entry.resource_group) if entry else {}
 
 
 class MissingProfileCoverage(ValueError):

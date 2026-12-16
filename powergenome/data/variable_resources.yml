@@ -1,0 +1,98 @@
+# Default variable resource registry.
+#
+# Each top-level key is a variable resource. A resource has an optional
+# `existing` side, matched against the generators table's `technology` column,
+# and an optional `new_build` side, matched against the technology and detail
+# parts of a new-build settings name (<technology>_<detail>_<cost_case>). Each
+# side is one entry or a list of entries. Names are matched after removing case,
+# spaces and underscores.
+#
+# `resource_group` lists the keys that select a JSON resource group from
+# RESOURCE_GROUPS. New-build `renewables_clusters` entries must also match these
+# keys.
+#
+# Settings can add to or replace these resources by key under
+# `variable_resources`. See docs/reference/settings/variable-resources.md.
+
+utilitypv:
+  existing:
+    technology: [Solar Photovoltaic, upv, pvb]
+    resource_group: {technology: utilitypv}
+  new_build:
+    technology: UtilityPV
+    resource_group: {technology: utilitypv}
+
+landbasedwind:
+  existing:
+    technology: [Onshore Wind Turbine, wind-ons]
+    resource_group: {technology: landbasedwind}
+  new_build:
+    technology: LandbasedWind
+    resource_group: {technology: landbasedwind}
+
+offshorewind:
+  existing:
+    technology: [Offshore Wind Turbine]
+    resource_group: {technology: offshorewind}
+  new_build:
+    - technology: OffShoreWind
+      resource_group: {technology: offshorewind}
+    - technology: OffShoreWind
+      detail: [OTRG1, OTRG2, OTRG3, OTRG4, OTRG5, OTRG6, OTRG7,
+               Class1, Class2, Class3, Class4, Class5, Class6, Class7]
+      resource_group: {technology: offshorewind, turbine_type: fixed}
+    - technology: OffShoreWind
+      detail: [OTRG8, OTRG9, OTRG10, OTRG11, OTRG12, OTRG13, OTRG14, OTRG15,
+               Class8, Class9, Class10, Class11, Class12, Class13, Class14, Class15]
+      resource_group: {technology: offshorewind, turbine_type: floating}
+
+geothermal:
+  new_build:
+    - technology: Geothermal
+      detail: HydroBinary
+      resource_group: {technology: geothermal, type: geohydrobinary}
+    - technology: Geothermal
+      detail: HydroFlash
+      resource_group: {technology: geothermal, type: geohydroflash}
+    - technology: Geothermal
+      detail: NFEGSFlash
+      resource_group: {technology: geothermal, type: egs}
+
+hydro_conventional:
+  existing:
+    technology: [Conventional Hydroelectric]
+    resource_group: {technology: hydro, small: false}
+
+hydro_run_of_river:
+  existing:
+    technology: [Run of River Hydroelectric]
+    resource_group: {technology: hydro, small: true}
+
+# ReEDS hydropower classes. Each class has its own resource group.
+hydro_reeds:
+  existing:
+    - technology: hydd
+      resource_group: {technology: hydro, type: hydd}
+    - technology: hyded
+      resource_group: {technology: hydro, type: hyded}
+    - technology: hydend
+      resource_group: {technology: hydro, type: hydend}
+    - technology: hydnd
+      resource_group: {technology: hydro, type: hydnd}
+    - technology: hydnpd
+      resource_group: {technology: hydro, type: hydnpd}
+    - technology: hydnpnd
+      resource_group: {technology: hydro, type: hydnpnd}
+    - technology: hydsd
+      resource_group: {technology: hydro, type: hydsd}
+    - technology: hydsnd
+      resource_group: {technology: hydro, type: hydsnd}
+    - technology: hydud
+      resource_group: {technology: hydro, type: hydud}
+    - technology: hydund
+      resource_group: {technology: hydro, type: hydund}
+
+hydropower:
+  new_build:
+    technology: Hydropower
+    resource_group: {technology: hydro}
