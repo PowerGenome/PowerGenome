@@ -23,19 +23,23 @@ version or the concept (all versions). Either works:
 
 | Where you copied it from | Example |
 |--------------------------|---------|
-| Zenodo project page | `https://zenodo.org/records/22233228` |
-| DOI from a paper or README | `10.5281/zenodo.22233228` |
-| Zenodo API | `https://zenodo.org/api/records/22233228` |
-| Record ID only | `22233228` |
+| Zenodo project page | `https://zenodo.org/records/25256662` |
+| DOI from a paper or README | `10.5281/zenodo.25256662` |
+| Zenodo API | `https://zenodo.org/api/records/25256662` |
+| Record ID only | `25256662` |
 
-The two PowerGenome data records are:
+The three PowerGenome data records, at release `2026.12.15.v1`, are:
 
 | Dataset | Record ID | Version DOI | Concept DOI |
 |---------|-----------|-------------|-------------|
-| PowerGenome Input Data | `22233228` | `10.5281/zenodo.22233228` | `10.5281/zenodo.22233227` |
-| Renewable Resource Profiles | `22235855` | `10.5281/zenodo.22235855` | `10.5281/zenodo.22235854` |
+| PowerGenome Input Data | `25256662` | `10.5281/zenodo.25256662` | `10.5281/zenodo.22233227` |
+| Renewable Resource Profiles | `25256813` | `10.5281/zenodo.25256813` | `10.5281/zenodo.22235854` |
+| Existing Renewable Resource Groups | `25256713` | `10.5281/zenodo.25256713` | `10.5281/zenodo.22235661` |
 
-A **version DOI** (for example `10.5281/zenodo.22233228`) always resolves to
+See [Using the 2026.12.15 data release](../tutorials/where-data-files-go.md#using-the-20261215-data-release)
+for the settings this release needs.
+
+A **version DOI** (for example `10.5281/zenodo.25256662`) always resolves to
 that exact snapshot, so it is the right choice for a reproducible study. A
 **concept DOI** (for example `10.5281/zenodo.22233227`) resolves to the latest
 version of the record, which is usually what you want while first setting up a
@@ -46,13 +50,13 @@ study. Both forms work with every command and helper.
 Before downloading hundreds of files, inspect the record:
 
 ```bash
-download_zenodo_data 22233228 --list-files
+download_zenodo_data 25256662 --list-files
 ```
 
 Each line is `key`, tab, `size in bytes`, tab, `checksum`:
 
 ```text
-reeds_load_transformed.parquet	853684596	md5:2a6c49b1cd3ea175b776ce853f06485e
+reeds_load_transformed.parquet	443971314	md5:1a83cec2d72b36e3ae7f1e6e9f12f3b2
 cpi_data.csv	742	md5:0dcf40c82a204b361f9da0fdc7070550
 ...
 ```
@@ -67,7 +71,7 @@ The most common workflow is to reuse the same settings you pass to
 `run_powergenome`. Point `-sf` at your settings file or settings directory:
 
 ```bash
-download_zenodo_data 10.5281/zenodo.22233228 -sf settings
+download_zenodo_data 10.5281/zenodo.25256662 -sf settings
 ```
 
 The destination comes from `data_location` in those settings, so the files land
@@ -75,7 +79,7 @@ where PowerGenome expects them. If you would rather choose a directory
 explicitly, pass `-d` instead (it wins when both are given):
 
 ```bash
-download_zenodo_data 22233228 -d data/zenodo
+download_zenodo_data 25256662 -d data/zenodo
 ```
 
 Relative subdirectories inside a record are preserved. A key such as
@@ -89,10 +93,10 @@ full key and against the basename, so `--file cpi_data.csv` finds a nested
 
 ```bash
 # Only CSV and Parquet files
-download_zenodo_data 22233228 -d data --file '*.csv' --file '*.parquet'
+download_zenodo_data 25256662 -d data --file '*.csv' --file '*.parquet'
 
 # One file by exact name
-download_zenodo_data 22233228 -d data --file cpi_data.csv
+download_zenodo_data 25256662 -d data --file cpi_data.csv
 ```
 
 A pattern that matches nothing is an error rather than a silent no-op, so a
@@ -101,7 +105,7 @@ each pattern must match at least one file in **every** record, so records that
 contain different files need separate invocations:
 
 ```text
-ERROR    powergenome.zenodo: No files in Zenodo record 22233228 match: '*.cap'.
+ERROR    powergenome.zenodo: No files in Zenodo record 25256662 match: '*.cap'.
          Use --list-files to see the available keys.
 ```
 
@@ -109,7 +113,7 @@ If the identifier itself is a single-file URL, only that file is downloaded:
 
 ```bash
 download_zenodo_data \
-  https://zenodo.org/records/22233228/files/cpi_data.csv \
+  https://zenodo.org/records/25256662/files/cpi_data.csv \
   -d data
 ```
 
@@ -135,7 +139,7 @@ verify an existing copy's checksum — useful after copying a data directory
 between machines — add `--verify-existing`:
 
 ```bash
-download_zenodo_data 22233228 -d data --verify-existing
+download_zenodo_data 25256662 -d data --verify-existing
 ```
 
 Use `--overwrite` to re-download everything regardless of what is present.
@@ -147,7 +151,7 @@ size, and whether a copy already exists. It does not create directories or
 write files:
 
 ```bash
-download_zenodo_data 22233228 -d data --dry-run
+download_zenodo_data 25256662 -d data --dry-run
 ```
 
 This is a good way to confirm the destination and selection before starting a
@@ -164,14 +168,14 @@ from pathlib import Path
 from powergenome.zenodo import download_record_files, get_record
 
 # Inspect a record without downloading
-record = get_record("10.5281/zenodo.22233228")
+record = get_record("10.5281/zenodo.25256662")
 print(record.title, record.version)
 for file in record.files:
     print(file.key, file.size, file.checksum)
 
 # Download a subset into data_location
 summary = download_record_files(
-    "22233228",
+    "25256662",
     Path("data/zenodo"),
     files=["*.csv"],
     max_workers=8,
@@ -193,7 +197,7 @@ GUI, pass a callback:
 def show(key, downloaded, total):
     print(f"{key}: {downloaded}/{total}")
 
-download_record_files("22233228", Path("data"), files=["*.csv"], progress=show)
+download_record_files("25256662", Path("data"), files=["*.csv"], progress=show)
 ```
 
 ## Troubleshooting
@@ -203,7 +207,7 @@ download_record_files("22233228", Path("data"), files=["*.csv"], progress=show)
 Pass `-d PATH`, or `-sf` with settings that define `data_location`:
 
 ```bash
-download_zenodo_data 22233228 -sf settings/data.yml
+download_zenodo_data 25256662 -sf settings/data.yml
 ```
 
 ### `Could not resolve Zenodo DOI`

@@ -79,7 +79,7 @@ zone_set: z134
 ```
 
 One data file can hold several zone sets in a `zone_set` column, and the zone sets
-may reuse region names. PowerGenome-data's existing hydro resource groups, for
+may reuse region names. PowerGenome-data's existing resource groups, for
 example, hold both `z134` and `z90`. Setting `zone_set` keeps only that zone set's
 rows, so a region name shared by two zone sets selects one zone set's sites, not
 both.
@@ -103,9 +103,13 @@ How each kind of input uses the setting:
   setting. Filter them with their own `filters`.
 
 !!! note
-    PowerGenome-data's existing hydro resource groups and its
-    `plant_region_map.csv` hold both `z134` and `z90`, so settings that use them
-    must set `zone_set` (or, for the plant-region map, filter it to one zone set).
+    Since release `2026.12.15.v1`, all five PowerGenome-data existing resource
+    groups (onshore wind, solar, offshore wind, conventional and run-of-river
+    hydro) and its `plant_region_map.csv` hold both `z134` and `z90`, so settings
+    that use them must set `zone_set` (or, for the plant-region map, filter it to
+    one zone set). Six other core tables also hold both zone sets and need a
+    `zone_set` filter; see
+    [Using the 2026.12.15 data release](../../tutorials/where-data-files-go.md#using-the-20261215-data-release).
 
 ## Regional Capacity Reserves
 
