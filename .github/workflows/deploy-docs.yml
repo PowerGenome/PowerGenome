@@ -12,6 +12,12 @@ on:
 permissions:
   contents: write
 
+# All runs push to the same gh-pages branch, so serialize them. Without this, a
+# main push and a tag push (e.g. at release time) race and one push is rejected.
+concurrency:
+  group: docs-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
