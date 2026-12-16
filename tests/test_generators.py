@@ -23,6 +23,7 @@ from powergenome.generators import (
     group_technologies,
     label_retired_gens,
     label_small_hydro,
+    select_plant_regions,
     startup_fuel,
     startup_nonfuel_costs,
 )
@@ -944,3 +945,88 @@ class TestMultiPeriodRetirement:
         assert (required > 0).any()
         for resource, total in required.items():
             assert total <= available[resource] + 1e-6
+
+
+# ---------------------------------------------------------------------------
+# select_plant_regions: one region per plant before the plant_id join
+# ---------------------------------------------------------------------------
+
+
+def _zone_set_plant_map():
+    """Plant region map with a row for each plant in each of two zone sets."""
+    return pd.DataFrame(
+        {
+            "plant_id": [1, 2, 1, 2],
+            "region": ["p1", "p1", "p1", "p2"],
+            "zone_set": ["z134", "z134", "z90", "z90"],
+        }
+    )
+
+
+def test_select_plant_regions_keeps_chosen_zone_set():
+    out = select_plant_regions(_zone_set_plant_map(), "z90")
+    assert out["zone_set"].tolist() == ["z90", "z90"]
+    assert out.set_index("plant_id")["region"].to_dict() == {1: "p1", 2: "p2"}
+
+
+def test_select_plant_regions_requires_zone_set_for_several():
+    with pytest.raises(ValueError, match=r"zone sets \['z134', 'z90'\]"):
+        select_plant_regions(_zone_set_plant_map())
+
+
+def test_select_plant_regions_accepts_table_filtered_to_one_zone_set():
+    """A plant_region_table filter (as the tools app writes) needs no setting."""
+    prm = _zone_set_plant_map()
+    out = select_plant_regions(prm.loc[prm["zone_set"] == "z134"])
+    assert out["plant_id"].tolist() == [1, 2]
+
+
+def test_select_plant_regions_rejects_unknown_zone_set():
+    with pytest.raises(ValueError, match="zone_set 'z12' is not in"):
+        select_plant_regions(_zone_set_plant_map(), "z12")
+
+
+def test_select_plant_regions_rejects_duplicate_plant_ids():
+    """Without a zone_set column, duplicate rows are caught instead of joined."""
+    prm = _zone_set_plant_map().drop(columns="zone_set")
+    with pytest.raises(ValueError, match=r"2 plant_id value\(s\) more than once"):
+        select_plant_regions(prm)
+
+
+def test_select_plant_regions_rejects_duplicates_within_zone_set():
+    prm = pd.DataFrame(
+        {"plant_id": [1, 1], "region": ["p1", "p2"], "zone_set": ["z90", "z90"]}
+    )
+    with pytest.raises(ValueError, match="in zone set 'z90'.*plant 1: p1, p2"):
+        select_plant_regions(prm, "z90")
+
+
+def test_select_plant_regions_without_zone_set_column_unchanged():
+    prm = pd.DataFrame({"plant_id": [1, 2], "region": ["p1", "p2"]})
+    pd.testing.assert_frame_equal(select_plant_regions(prm, "z90"), prm)
+
+
+def test_duplicate_plant_rows_double_count_capacity():
+    """Why the check exists: a plant listed twice in one model region is clustered twice."""
+    gen = pd.DataFrame(
+        {
+            "plant_id": [1, 2],
+            "technology": ["Natural Gas Fired Combined Cycle"] * 2,
+            "capacity_mw": [100.0, 50.0],
+            "capacity_mwh": [0.0, 0.0],
+            "heat_rate_mmbtu_mwh": [7.0, 7.5],
+            "fom_per_mwyr": [1.0, 1.0],
+            "vom_per_mwh": [1.0, 1.0],
+            "operating": [True, True],
+        }
+    )
+    num_clusters = {"p1": {"Natural Gas Fired Combined Cycle": 1}}
+
+    def p1_capacity(plant_map):
+        df = pd.merge(gen, plant_map, on="plant_id")
+        df["model_region"] = df["region"]
+        results, _ = cluster_existing_generators(df, num_clusters)
+        return (results["Cap_Size"] * results["num_units"]).sum()
+
+    assert p1_capacity(_zone_set_plant_map()) == 250.0
+    assert p1_capacity(select_plant_regions(_zone_set_plant_map(), "z134")) == 150.0

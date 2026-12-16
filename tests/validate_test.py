@@ -22,6 +22,7 @@ from powergenome.validate import (
     _check_model_tag_coverage,
     _check_new_resource_cost_years,
     _check_paths_exist,
+    _check_plant_region_map,
     _check_region_consistency,
     _check_required_keys,
     _check_resource_group_dollar_year,
@@ -1612,6 +1613,55 @@ def test_validate_settings_with_data_checker_exception_becomes_error(monkeypatch
     assert "bad_check" in results[0].message
     assert "RuntimeError" in results[0].detail
     assert "boom" in results[0].detail
+
+
+class TestCheckPlantRegionMap:
+    """Phase 2: the plant region map must give each plant exactly one region."""
+
+    @staticmethod
+    def _dm(df):
+        class FakeDM:
+            available_tables = {"plant_region"}
+
+            def get_data(self, table_name, filters=None, columns=None, query=None):
+                return df.copy()
+
+        return FakeDM()
+
+    @staticmethod
+    def _zone_set_map():
+        return pd.DataFrame(
+            {
+                "plant_id": [1, 2, 1, 2],
+                "region": ["p1", "p1", "p1", "p2"],
+                "zone_set": ["z134", "z134", "z90", "z90"],
+            }
+        )
+
+    def test_skips_if_table_absent(self):
+        class FakeDM:
+            available_tables = set()
+
+        assert _check_plant_region_map({}, FakeDM()) == []
+
+    def test_several_zone_sets_without_setting_is_error(self):
+        results = _check_plant_region_map({}, self._dm(self._zone_set_map()))
+        assert len(results) == 1
+        assert results[0].level == ValidationLevel.ERROR
+        assert results[0].category == "plant_region_table"
+        assert "Set 'zone_set'" in results[0].message
+
+    def test_zone_set_setting_passes(self):
+        results = _check_plant_region_map(
+            {"zone_set": "z90"}, self._dm(self._zone_set_map())
+        )
+        assert results == []
+
+    def test_duplicate_plant_ids_is_error(self):
+        df = self._zone_set_map().drop(columns="zone_set")
+        results = _check_plant_region_map({}, self._dm(df))
+        assert len(results) == 1
+        assert "more than once" in results[0].message
 
 
 class TestValidateCli:

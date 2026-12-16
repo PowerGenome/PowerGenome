@@ -1085,9 +1085,32 @@ def _check_aggregation_base_regions(settings: dict, dm: Any) -> List[ValidationR
 # Phase 2 entry point
 # ──────────────────────────────────────────────────────────────────────────────
 
+
+def _check_plant_region_map(settings: dict, dm: Any) -> List[ValidationResult]:
+    """ERROR if the plant region map does not give each plant exactly one region.
+
+    Generators are joined to ``plant_region`` on ``plant_id`` alone. A table with
+    a row per zone set, read without a ``zone_set`` setting or table filter,
+    would copy every generator once per zone set.
+    """
+    if "plant_region" not in (dm.available_tables or set()):
+        return []
+    from powergenome.generators import select_plant_regions
+
+    pr_df = dm.get_data("plant_region")
+    if not {"plant_id", "region"} <= set(pr_df.columns):
+        return []
+    try:
+        select_plant_regions(pr_df, settings.get("zone_set"))
+    except ValueError as exc:
+        return [_err("plant_region_table", str(exc))]
+    return []
+
+
 _PHASE2_CHECKS = [
     _check_data_tables_loaded,
     _check_aggregation_base_regions,
+    _check_plant_region_map,
     _check_transmission_regions,
     _check_fuel_price_coverage,
     _check_new_resource_cost_years,
