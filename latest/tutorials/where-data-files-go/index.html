@@ -619,6 +619,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Step 2: Get the full data for a real study">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#using-the-20261215-data-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Using the 2026.12.15 data release
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2410,6 +2427,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Step 2: Get the full data for a real study">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#using-the-20261215-data-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Using the 2026.12.15 data release
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2668,19 +2702,19 @@ published on Zenodo. Three deposits cover the data that the settings reference:<
 <td>PowerGenome Input Data (core)</td>
 <td><code>data_location</code></td>
 <td><code>~/PowerGenome-data/data</code></td>
-<td><a href="https://zenodo.org/records/22233228">Zenodo 22233228</a></td>
+<td><a href="https://zenodo.org/records/25256662">Zenodo 25256662</a></td>
 </tr>
 <tr>
 <td>PowerGenome Renewable Resource Profiles</td>
 <td><code>RESOURCE_GROUP_PROFILES</code></td>
 <td><code>~/PowerGenome-data/resource_profiles</code></td>
-<td><a href="https://zenodo.org/records/22235855">Zenodo 22235855</a></td>
+<td><a href="https://zenodo.org/records/25256813">Zenodo 25256813</a></td>
 </tr>
 <tr>
 <td>PowerGenome Existing Renewable Resource Groups</td>
 <td>second <code>RESOURCE_GROUPS</code> entry</td>
 <td><code>~/PowerGenome-data/existing_resource_groups</code></td>
-<td><a href="https://zenodo.org/records/22235662">Zenodo 22235662</a></td>
+<td><a href="https://zenodo.org/records/25256713">Zenodo 25256713</a></td>
 </tr>
 </tbody>
 </table>
@@ -2688,11 +2722,11 @@ published on Zenodo. Three deposits cover the data that the settings reference:<
 <code>download_zenodo_data</code> command that downloads a record concurrently, resumes
 interrupted transfers, and verifies the checksums Zenodo publishes:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1"># Core tables: -sf reads data_location from your settings</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-sf<span class="w"> </span>settings
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-sf<span class="w"> </span>settings
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
 <a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="c1"># Profiles and existing groups live in their own folders, so name them with -d</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>download_zenodo_data<span class="w"> </span><span class="m">22235855</span><span class="w"> </span>-d<span class="w"> </span>/absolute/path/to/PowerGenome-data/resource_profiles
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>download_zenodo_data<span class="w"> </span><span class="m">22235662</span><span class="w"> </span>-d<span class="w"> </span>/absolute/path/to/PowerGenome-data/existing_resource_groups
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>download_zenodo_data<span class="w"> </span><span class="m">25256813</span><span class="w"> </span>-d<span class="w"> </span>/absolute/path/to/PowerGenome-data/resource_profiles
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>download_zenodo_data<span class="w"> </span><span class="m">25256713</span><span class="w"> </span>-d<span class="w"> </span>/absolute/path/to/PowerGenome-data/existing_resource_groups
 </code></pre></div>
 <p><code>-sf</code> writes into <code>data_location</code> from the settings you pass, so the core tables
 land where PowerGenome already looks for them. If <code>data_location</code> is a list, the
@@ -2700,9 +2734,9 @@ first entry is used with a warning. Use <code>-d</code> for the profiles and exi
 deposits, because neither is under <code>data_location</code> and <code>-d</code> wins when both flags
 are given.</p>
 <p>Inspect before committing to a multi-GB download:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>--list-files<span class="w">        </span><span class="c1"># key, size, checksum</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-sf<span class="w"> </span>settings<span class="w"> </span>--dry-run
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-sf<span class="w"> </span>settings<span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.parquet'</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>--list-files<span class="w">        </span><span class="c1"># key, size, checksum</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-sf<span class="w"> </span>settings<span class="w"> </span>--dry-run
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-sf<span class="w"> </span>settings<span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.parquet'</span>
 </code></pre></div>
 <p><code>--list-files</code> downloads nothing and creates no directory. <code>--file</code> takes glob
 patterns and errors if a pattern matches nothing, so a typo cannot leave you with
@@ -2722,17 +2756,17 @@ flags, checksum options, and the matching Python API.</p>
 <tbody>
 <tr>
 <td>PowerGenome Input Data</td>
-<td><code>10.5281/zenodo.22233228</code></td>
+<td><code>10.5281/zenodo.25256662</code></td>
 <td><code>10.5281/zenodo.22233227</code></td>
 </tr>
 <tr>
 <td>Renewable Resource Profiles</td>
-<td><code>10.5281/zenodo.22235855</code></td>
+<td><code>10.5281/zenodo.25256813</code></td>
 <td><code>10.5281/zenodo.22235854</code></td>
 </tr>
 <tr>
 <td>Existing Renewable Resource Groups</td>
-<td><code>10.5281/zenodo.22235662</code></td>
+<td><code>10.5281/zenodo.25256713</code></td>
 <td><code>10.5281/zenodo.22235661</code></td>
 </tr>
 </tbody>
@@ -2772,6 +2806,69 @@ absolute path is needed, though one still works.</p>
 carries its own element version. Zenodo keeps every version; check the release
 notes for files that changed before reusing an older download with newer
 settings.</p>
+<h3 id="using-the-20261215-data-release">Using the 2026.12.15 data release<a class="headerlink" href="#using-the-20261215-data-release" title="Permanent link">&para;</a></h3>
+<p>Release <code>2026.12.15.v1</code> covers two ReEDS zone sets: <code>z134</code>, with regions <code>p1</code> to
+<code>p134</code>, and <code>z90</code>, with named regions such as <code>WA_W</code>. The two sets share no
+region names. Settings generated by the System Design tool already handle the
+points below. Check them in settings you write by hand.</p>
+<p><strong>Set <code>zone_set</code>.</strong> All five existing resource groups (onshore wind, solar,
+offshore wind, conventional hydro and run-of-river hydro) hold sites for both zone
+sets, and so does the plant-region map (<code>plant_region_map.csv</code>). PowerGenome
+raises an error unless <a href="../../reference/settings/regions/#zone_set"><code>zone_set</code></a>
+names one of them:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nt">zone_set</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">z90</span>
+</code></pre></div>
+<p><strong>Filter the other core tables on <code>zone_set</code>.</strong> The <code>zone_set</code> setting does not
+filter other data tables. These core tables hold rows for both zone sets, so give
+each one a <code>zone_set</code> filter:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>File</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>demand_table</code></td>
+<td><code>reeds_load_transformed.parquet</code></td>
+</tr>
+<tr>
+<td><code>transmission_constraints_table</code></td>
+<td><code>transmission_capacity_reeds.csv</code></td>
+</tr>
+<tr>
+<td><code>fuel_price_table</code></td>
+<td><code>fuel_prices.parquet</code></td>
+</tr>
+<tr>
+<td><code>regional_cost_factor_table</code></td>
+<td><code>regional_cost_multipliers.csv</code></td>
+</tr>
+<tr>
+<td><code>distributed_capacity_table</code></td>
+<td><code>distributed_capacity.parquet</code></td>
+</tr>
+<tr>
+<td><code>distributed_profiles_table</code></td>
+<td><code>distributed_profiles.parquet</code></td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nt">demand_table</span><span class="p">:</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">table_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">reeds_load_transformed.parquet</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="nt">filters</span><span class="p">:</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">zone_set</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">'='</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">z90</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<p><strong>Choose weather years.</strong> The profiles and demand cover 15 weather years: 2007
+to 2013 and 2016 to 2023. There is no data for 2014 or 2015. If <code>weather_year</code>
+is not set, PowerGenome uses all 15 years (131,400 hours) and reads every year
+of the multi-GB new-build profile files. Set <code>weather_year</code> to the years a case
+needs, for example <code>weather_year: 2012</code> or <code>weather_year: [2007, 2008, 2009]</code>.</p>
+<p><strong>Check demand years and scenario.</strong> The demand table has model years 2021, 2025,
+2030, 2035, 2040, 2045 and 2050. PowerGenome interpolates planning years between
+them and raises an error for a year before 2021. The scenario is now
+<code>EER2025_IRAlow</code>; settings that select the old <code>IRA_low</code> scenario find no rows.</p>
 <h2 id="step-3-understand-the-four-path-settings">Step 3: Understand the four path settings<a class="headerlink" href="#step-3-understand-the-four-path-settings" title="Permanent link">&para;</a></h2>
 <p>PowerGenome deliberately uses different bases for these settings:</p>
 <table>
@@ -3061,12 +3158,12 @@ with <code>use_validation_cache: false</code> or <code>--no-validation-cache</co
 <h2 id="step-6-put-renewable-site-data-in-resource_groups-and-resource_profiles">Step 6: Put renewable site data in <code>resource_groups/</code> and <code>resource_profiles/</code><a class="headerlink" href="#step-6-put-renewable-site-data-in-resource_groups-and-resource_profiles" title="Permanent link">&para;</a></h2>
 <p>Renewable resources start from a JSON definition, not from a table setting. The
 Texas solar definition is:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">    </span><span class="nt">"technology"</span><span class="p">:</span><span class="w"> </span><span class="s2">"utilitypv"</span><span class="p">,</span>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span><span class="nt">"metadata"</span><span class="p">:</span><span class="w"> </span><span class="s2">"solar_lcoe_tx_3_zone.csv"</span><span class="p">,</span>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">    </span><span class="nt">"profiles"</span><span class="p">:</span><span class="w"> </span><span class="s2">"solar_profiles_tx_3_zone.csv"</span><span class="p">,</span>
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">    </span><span class="nt">"site_map"</span><span class="p">:</span><span class="w"> </span><span class="s2">"solar_site_map_tx_3_zone.csv"</span>
-<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="p">}</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">    </span><span class="nt">"technology"</span><span class="p">:</span><span class="w"> </span><span class="s2">"utilitypv"</span><span class="p">,</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">    </span><span class="nt">"metadata"</span><span class="p">:</span><span class="w"> </span><span class="s2">"solar_lcoe_tx_3_zone.csv"</span><span class="p">,</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">    </span><span class="nt">"profiles"</span><span class="p">:</span><span class="w"> </span><span class="s2">"solar_profiles_tx_3_zone.csv"</span><span class="p">,</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="w">    </span><span class="nt">"site_map"</span><span class="p">:</span><span class="w"> </span><span class="s2">"solar_site_map_tx_3_zone.csv"</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="p">}</span>
 </code></pre></div>
 <p>Resolution works outwards from the JSON:</p>
 <ul>
@@ -3088,21 +3185,21 @@ required columns and cluster recipes.</p>
 <h2 id="step-7-verify-which-file-backs-each-table">Step 7: Verify which file backs each table<a class="headerlink" href="#step-7-verify-which-file-backs-each-table" title="Permanent link">&para;</a></h2>
 <p>Load the settings and DataManager as the pipeline does, then inspect the resolved
 paths and table names. From <code>powergenome-tutorial/</code> with the environment active:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">powergenome.database</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_data</span><span class="p">,</span> <span class="n">initialize_data_manager</span><span class="p">,</span> <span class="n">list_tables</span>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">powergenome.settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_settings</span>
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>
-<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="n">settings</span> <span class="o">=</span> <span class="n">load_settings</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">"example_systems/TX-3-zone/settings"</span><span class="p">))</span>
-<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="nb">print</span><span class="p">(</span><span class="s2">"data_location:"</span><span class="p">,</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"data_location"</span><span class="p">])</span>
-<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="nb">print</span><span class="p">(</span><span class="s2">"input_folder:"</span><span class="p">,</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"input_folder"</span><span class="p">])</span>
-<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>
-<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"generation_table"</span><span class="p">,</span> <span class="s2">"demand_table"</span><span class="p">,</span> <span class="s2">"fuel_price_table"</span><span class="p">):</span>
-<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">Path</span><span class="p">(</span><span class="n">settings</span><span class="p">[</span><span class="s1">'data_location'</span><span class="p">])</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">settings</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>
-<a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a><span class="n">initialize_data_manager</span><span class="p">(</span><span class="n">settings</span><span class="p">,</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"data_location"</span><span class="p">])</span>
-<a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="nb">print</span><span class="p">(</span><span class="s2">"tables:"</span><span class="p">,</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">list_tables</span><span class="p">()))</span>
-<a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="nb">print</span><span class="p">(</span><span class="s2">"generation rows:"</span><span class="p">,</span> <span class="n">get_data</span><span class="p">(</span><span class="s2">"generation"</span><span class="p">)</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">powergenome.database</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_data</span><span class="p">,</span> <span class="n">initialize_data_manager</span><span class="p">,</span> <span class="n">list_tables</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">powergenome.settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_settings</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="n">settings</span> <span class="o">=</span> <span class="n">load_settings</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">"example_systems/TX-3-zone/settings"</span><span class="p">))</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="nb">print</span><span class="p">(</span><span class="s2">"data_location:"</span><span class="p">,</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"data_location"</span><span class="p">])</span>
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="nb">print</span><span class="p">(</span><span class="s2">"input_folder:"</span><span class="p">,</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"input_folder"</span><span class="p">])</span>
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>
+<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"generation_table"</span><span class="p">,</span> <span class="s2">"demand_table"</span><span class="p">,</span> <span class="s2">"fuel_price_table"</span><span class="p">):</span>
+<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">Path</span><span class="p">(</span><span class="n">settings</span><span class="p">[</span><span class="s1">'data_location'</span><span class="p">])</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">settings</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a>
+<a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a><span class="n">initialize_data_manager</span><span class="p">(</span><span class="n">settings</span><span class="p">,</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"data_location"</span><span class="p">])</span>
+<a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a><span class="nb">print</span><span class="p">(</span><span class="s2">"tables:"</span><span class="p">,</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">list_tables</span><span class="p">()))</span>
+<a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a><span class="nb">print</span><span class="p">(</span><span class="s2">"generation rows:"</span><span class="p">,</span> <span class="n">get_data</span><span class="p">(</span><span class="s2">"generation"</span><span class="p">)</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
 </code></pre></div>
 <p>The printed locations should point at <code>example_systems/TX-3-zone/data</code> and
 <code>example_systems/TX-3-zone/extra_inputs</code> (shown relative to your working
@@ -3114,18 +3211,18 @@ row count should be nonzero.</p>
 <h2 id="step-8-know-where-outputs-and-caches-go">Step 8: Know where outputs and caches go<a class="headerlink" href="#step-8-know-where-outputs-and-caches-go" title="Permanent link">&para;</a></h2>
 <p>The <code>--results_folder</code> path is resolved from your current working directory, not
 from the settings folder. A run with the Texas scenario file writes:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>tx_output/
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>├── log.txt                       # full DEBUG log
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>├── pg_settings/                  # copy of the settings directory used
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>└── base/                         # case_id
-<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    └── Inputs/
-<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>        ├── Inputs_p1/            # planning period 1 (2030)
-<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>        │   ├── system/           # Demand, Fuels, Network, variability
-<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>        │   ├── resources/        # Thermal, Vre, Storage, ...
-<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>        │   ├── policies/         # Caps, reserves, energy-share requirements
-<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>        │   ├── extra_outputs/    # cluster assignments and diagnostics
-<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>        │   └── powergenome_case_settings.yml
-<a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a>        └── Inputs_p2/            # planning period 2 (2045)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>tx_output/
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>├── log.txt                       # full DEBUG log
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>├── pg_settings/                  # copy of the settings directory used
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>└── base/                         # case_id
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>    └── Inputs/
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>        ├── Inputs_p1/            # planning period 1 (2030)
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>        │   ├── system/           # Demand, Fuels, Network, variability
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>        │   ├── resources/        # Thermal, Vre, Storage, ...
+<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>        │   ├── policies/         # Caps, reserves, energy-share requirements
+<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>        │   ├── extra_outputs/    # cluster assignments and diagnostics
+<a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a>        │   └── powergenome_case_settings.yml
+<a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>        └── Inputs_p2/            # planning period 2 (2045)
 </code></pre></div>
 <p>Without a scenario-definitions file, the case level is omitted and the period
 folders sit directly under <code>tx_output/Inputs/</code>. The saved
@@ -3138,21 +3235,21 @@ inputs already written; rerun <code>run_powergenome</code> to regenerate them.</
 <h2 id="step-9-exercise-one-table-one-home">Step 9: Exercise — one table, one home<a class="headerlink" href="#step-9-exercise-one-table-one-home" title="Permanent link">&para;</a></h2>
 <p>Confirm the search rule yourself. Copy the CPI table into the other configured
 location:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>cp<span class="w"> </span>example_systems/TX-3-zone/data/cpi_data.csv<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span>example_systems/TX-3-zone/extra_inputs/cpi_data.csv
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>cp<span class="w"> </span>example_systems/TX-3-zone/data/cpi_data.csv<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span>example_systems/TX-3-zone/extra_inputs/cpi_data.csv
 </code></pre></div>
 <p>Run validation without the cache so the table lookup actually happens:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>validate_powergenome<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span>--settings_file<span class="w"> </span>example_systems/TX-3-zone/settings<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span>--no-validation-cache
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>validate_powergenome<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span>--settings_file<span class="w"> </span>example_systems/TX-3-zone/settings<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">  </span>--no-validation-cache
 </code></pre></div>
 <p>The run stops with an error naming the <code>dollar_year</code> table source
 <code>cpi_data.csv</code> and both locations. DataManager requires exactly one match.</p>
 <p>Remove the copy and validate again:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>rm<span class="w"> </span>example_systems/TX-3-zone/extra_inputs/cpi_data.csv
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>validate_powergenome<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">  </span>--settings_file<span class="w"> </span>example_systems/TX-3-zone/settings<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">  </span>--no-validation-cache
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>rm<span class="w"> </span>example_systems/TX-3-zone/extra_inputs/cpi_data.csv
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>validate_powergenome<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="w">  </span>--settings_file<span class="w"> </span>example_systems/TX-3-zone/settings<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="w">  </span>--no-validation-cache
 </code></pre></div>
 <p>Validation should complete again. The example can still print its normal
 warnings; what matters is that the duplicate-location error is gone.</p>

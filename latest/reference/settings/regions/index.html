@@ -2891,7 +2891,7 @@ this zone set.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">zone_set</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">z134</span>
 </code></pre></div>
 <p>One data file can hold several zone sets in a <code>zone_set</code> column, and the zone sets
-may reuse region names. PowerGenome-data's existing hydro resource groups, for
+may reuse region names. PowerGenome-data's existing resource groups, for
 example, hold both <code>z134</code> and <code>z90</code>. Setting <code>zone_set</code> keeps only that zone set's
 rows, so a region name shared by two zone sets selects one zone set's sites, not
 both.</p>
@@ -2917,9 +2917,13 @@ both.</p>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>PowerGenome-data's existing hydro resource groups and its
-<code>plant_region_map.csv</code> hold both <code>z134</code> and <code>z90</code>, so settings that use them
-must set <code>zone_set</code> (or, for the plant-region map, filter it to one zone set).</p>
+<p>Since release <code>2026.12.15.v1</code>, all five PowerGenome-data existing resource
+groups (onshore wind, solar, offshore wind, conventional and run-of-river
+hydro) and its <code>plant_region_map.csv</code> hold both <code>z134</code> and <code>z90</code>, so settings
+that use them must set <code>zone_set</code> (or, for the plant-region map, filter it to
+one zone set). Six other core tables also hold both zone sets and need a
+<code>zone_set</code> filter; see
+<a href="../../../tutorials/where-data-files-go/#using-the-20261215-data-release">Using the 2026.12.15 data release</a>.</p>
 </div>
 <h2 id="regional-capacity-reserves">Regional Capacity Reserves<a class="headerlink" href="#regional-capacity-reserves" title="Permanent link">&para;</a></h2>
 <h3 id="regional_capacity_reserves"><code>regional_capacity_reserves</code><a class="headerlink" href="#regional_capacity_reserves" title="Permanent link">&para;</a></h3>

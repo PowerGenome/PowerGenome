@@ -3195,7 +3195,7 @@ Zenodo publishes for every file. See
 <tbody>
 <tr>
 <td>Record ID</td>
-<td><code>22233228</code></td>
+<td><code>25256662</code></td>
 </tr>
 <tr>
 <td>DOI</td>
@@ -3211,19 +3211,19 @@ Zenodo publishes for every file. See
 </tr>
 <tr>
 <td>Web URL</td>
-<td><code>https://zenodo.org/records/22233228</code></td>
+<td><code>https://zenodo.org/records/25256662</code></td>
 </tr>
 <tr>
 <td>Legacy web URL</td>
-<td><code>https://zenodo.org/record/22233228</code></td>
+<td><code>https://zenodo.org/record/25256662</code></td>
 </tr>
 <tr>
 <td>API URL</td>
-<td><code>https://zenodo.org/api/records/22233228</code></td>
+<td><code>https://zenodo.org/api/records/25256662</code></td>
 </tr>
 <tr>
 <td>Single-file URL</td>
-<td><code>https://zenodo.org/records/22233228/files/cpi_data.csv</code></td>
+<td><code>https://zenodo.org/records/25256662/files/cpi_data.csv</code></td>
 </tr>
 <tr>
 <td>Sandbox URL</td>
@@ -3250,7 +3250,7 @@ when <code>--destination</code> is not given. This is the same value passed to
 <code>run_powergenome</code>.</p>
 <p><strong>Type</strong>: String (path)
 <strong>Default</strong>: None</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-sf<span class="w"> </span>settings
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-sf<span class="w"> </span>settings
 </code></pre></div>
 <p><code>-d</code> wins when both options are provided. If neither option supplies a
 destination, the command exits with code 2 and explains both options.</p>
@@ -3262,7 +3262,7 @@ nothing is an error, so a typo cannot silently download nothing. When several
 record</strong>, so heterogeneous records need separate invocations.</p>
 <p><strong>Type</strong>: Glob pattern (repeatable)
 <strong>Default</strong>: All files, or the one file named in a single-file URL</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.csv'</span><span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.parquet'</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.csv'</span><span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.parquet'</span>
 </code></pre></div>
 <h4 id="-overwrite"><code>--overwrite</code><a class="headerlink" href="#-overwrite" title="Permanent link">&para;</a></h4>
 <p>Download files again even when a complete copy already exists. Without this
@@ -3285,7 +3285,7 @@ them. Slower on large existing datasets, but detects corrupted copies.</p>
 <p><strong>Type</strong>: Integer, 1 or greater
 <strong>Default</strong>: 4</p>
 <p>A value below 1 is rejected with exit code 2.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--jobs<span class="w"> </span><span class="m">8</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--jobs<span class="w"> </span><span class="m">8</span>
 </code></pre></div>
 <h4 id="-dry-run"><code>--dry-run</code><a class="headerlink" href="#-dry-run" title="Permanent link">&para;</a></h4>
 <p>Resolve the records and log each file that would be downloaded, including its
@@ -3298,7 +3298,7 @@ are created.</p>
 downloading. Fields are tab-separated: <code>key</code>, <code>size in bytes</code>, <code>checksum</code>.</p>
 <p><strong>Type</strong>: Boolean flag
 <strong>Default</strong>: False</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>--list-files
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>--list-files
 </code></pre></div>
 <h4 id="-sandbox"><code>--sandbox</code><a class="headerlink" href="#-sandbox" title="Permanent link">&para;</a></h4>
 <p>Use <code>https://sandbox.zenodo.org</code> instead of <code>https://zenodo.org</code>. A sandbox
@@ -3329,14 +3329,14 @@ file. Resuming is on by default and sends an HTTP <code>Range</code> request.</p
 <strong>Default</strong>: <code>INFO</code></p>
 <h3 id="examples_1">Examples<a class="headerlink" href="#examples_1" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="c1"># Download the PowerGenome input data record into data_location from settings</span>
-<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>download_zenodo_data<span class="w"> </span><span class="m">10</span>.5281/zenodo.22233228<span class="w"> </span>-sf<span class="w"> </span>settings
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>download_zenodo_data<span class="w"> </span><span class="m">10</span>.5281/zenodo.25256662<span class="w"> </span>-sf<span class="w"> </span>settings
 <a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>
 <a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="c1"># Download only CSV and Parquet files from the renewable profiles record</span>
-<a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>download_zenodo_data<span class="w"> </span><span class="m">22235855</span><span class="w"> </span>-d<span class="w"> </span>data/zenodo<span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.csv'</span><span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.parquet'</span>
+<a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>download_zenodo_data<span class="w"> </span><span class="m">25256813</span><span class="w"> </span>-d<span class="w"> </span>data/zenodo<span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.csv'</span><span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.parquet'</span>
 <a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a>
 <a id="__codelineno-19-7" name="__codelineno-19-7" href="#__codelineno-19-7"></a><span class="c1"># Inspect a record without downloading anything</span>
-<a id="__codelineno-19-8" name="__codelineno-19-8" href="#__codelineno-19-8"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>--list-files
-<a id="__codelineno-19-9" name="__codelineno-19-9" href="#__codelineno-19-9"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--dry-run
+<a id="__codelineno-19-8" name="__codelineno-19-8" href="#__codelineno-19-8"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>--list-files
+<a id="__codelineno-19-9" name="__codelineno-19-9" href="#__codelineno-19-9"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--dry-run
 </code></pre></div>
 <h3 id="download-behavior">Download behavior<a class="headerlink" href="#download-behavior" title="Permanent link">&para;</a></h3>
 <ul>

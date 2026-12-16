@@ -2664,23 +2664,23 @@ version or the concept (all versions). Either works:</p>
 <tbody>
 <tr>
 <td>Zenodo project page</td>
-<td><code>https://zenodo.org/records/22233228</code></td>
+<td><code>https://zenodo.org/records/25256662</code></td>
 </tr>
 <tr>
 <td>DOI from a paper or README</td>
-<td><code>10.5281/zenodo.22233228</code></td>
+<td><code>10.5281/zenodo.25256662</code></td>
 </tr>
 <tr>
 <td>Zenodo API</td>
-<td><code>https://zenodo.org/api/records/22233228</code></td>
+<td><code>https://zenodo.org/api/records/25256662</code></td>
 </tr>
 <tr>
 <td>Record ID only</td>
-<td><code>22233228</code></td>
+<td><code>25256662</code></td>
 </tr>
 </tbody>
 </table>
-<p>The two PowerGenome data records are:</p>
+<p>The three PowerGenome data records, at release <code>2026.12.15.v1</code>, are:</p>
 <table>
 <thead>
 <tr>
@@ -2693,29 +2693,37 @@ version or the concept (all versions). Either works:</p>
 <tbody>
 <tr>
 <td>PowerGenome Input Data</td>
-<td><code>22233228</code></td>
-<td><code>10.5281/zenodo.22233228</code></td>
+<td><code>25256662</code></td>
+<td><code>10.5281/zenodo.25256662</code></td>
 <td><code>10.5281/zenodo.22233227</code></td>
 </tr>
 <tr>
 <td>Renewable Resource Profiles</td>
-<td><code>22235855</code></td>
-<td><code>10.5281/zenodo.22235855</code></td>
+<td><code>25256813</code></td>
+<td><code>10.5281/zenodo.25256813</code></td>
 <td><code>10.5281/zenodo.22235854</code></td>
+</tr>
+<tr>
+<td>Existing Renewable Resource Groups</td>
+<td><code>25256713</code></td>
+<td><code>10.5281/zenodo.25256713</code></td>
+<td><code>10.5281/zenodo.22235661</code></td>
 </tr>
 </tbody>
 </table>
-<p>A <strong>version DOI</strong> (for example <code>10.5281/zenodo.22233228</code>) always resolves to
+<p>See <a href="../../tutorials/where-data-files-go/#using-the-20261215-data-release">Using the 2026.12.15 data release</a>
+for the settings this release needs.</p>
+<p>A <strong>version DOI</strong> (for example <code>10.5281/zenodo.25256662</code>) always resolves to
 that exact snapshot, so it is the right choice for a reproducible study. A
 <strong>concept DOI</strong> (for example <code>10.5281/zenodo.22233227</code>) resolves to the latest
 version of the record, which is usually what you want while first setting up a
 study. Both forms work with every command and helper.</p>
 <h2 id="2-list-the-files-first">2. List the files first<a class="headerlink" href="#2-list-the-files-first" title="Permanent link">&para;</a></h2>
 <p>Before downloading hundreds of files, inspect the record:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>--list-files
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>--list-files
 </code></pre></div>
 <p>Each line is <code>key</code>, tab, <code>size in bytes</code>, tab, <code>checksum</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>reeds_load_transformed.parquet  853684596   md5:2a6c49b1cd3ea175b776ce853f06485e
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>reeds_load_transformed.parquet  443971314   md5:1a83cec2d72b36e3ae7f1e6e9f12f3b2
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>cpi_data.csv    742 md5:0dcf40c82a204b361f9da0fdc7070550
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>...
 </code></pre></div>
@@ -2725,12 +2733,12 @@ pass to <code>--file</code>.</p>
 <h2 id="3-download-into-data_location">3. Download into <code>data_location</code><a class="headerlink" href="#3-download-into-data_location" title="Permanent link">&para;</a></h2>
 <p>The most common workflow is to reuse the same settings you pass to
 <code>run_powergenome</code>. Point <code>-sf</code> at your settings file or settings directory:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>download_zenodo_data<span class="w"> </span><span class="m">10</span>.5281/zenodo.22233228<span class="w"> </span>-sf<span class="w"> </span>settings
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>download_zenodo_data<span class="w"> </span><span class="m">10</span>.5281/zenodo.25256662<span class="w"> </span>-sf<span class="w"> </span>settings
 </code></pre></div>
 <p>The destination comes from <code>data_location</code> in those settings, so the files land
 where PowerGenome expects them. If you would rather choose a directory
 explicitly, pass <code>-d</code> instead (it wins when both are given):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-d<span class="w"> </span>data/zenodo
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-d<span class="w"> </span>data/zenodo
 </code></pre></div>
 <p>Relative subdirectories inside a record are preserved. A key such as
 <code>profiles/wind.csv</code> is written to <code>data/zenodo/profiles/wind.csv</code>.</p>
@@ -2739,21 +2747,21 @@ explicitly, pass <code>-d</code> instead (it wins when both are given):</p>
 full key and against the basename, so <code>--file cpi_data.csv</code> finds a nested
 <code>data/cpi_data.csv</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="c1"># Only CSV and Parquet files</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.csv'</span><span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.parquet'</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.csv'</span><span class="w"> </span>--file<span class="w"> </span><span class="s1">'*.parquet'</span>
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
 <a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="c1"># One file by exact name</span>
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--file<span class="w"> </span>cpi_data.csv
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--file<span class="w"> </span>cpi_data.csv
 </code></pre></div>
 <p>A pattern that matches nothing is an error rather than a silent no-op, so a
 typo cannot leave you with an empty data folder. With multiple <code>IDENTIFIER</code>s,
 each pattern must match at least one file in <strong>every</strong> record, so records that
 contain different files need separate invocations:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>ERROR    powergenome.zenodo: No files in Zenodo record 22233228 match: '*.cap'.
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>ERROR    powergenome.zenodo: No files in Zenodo record 25256662 match: '*.cap'.
 <a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>         Use --list-files to see the available keys.
 </code></pre></div>
 <p>If the identifier itself is a single-file URL, only that file is downloaded:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>download_zenodo_data<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span>https://zenodo.org/records/22233228/files/cpi_data.csv<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span>https://zenodo.org/records/25256662/files/cpi_data.csv<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">  </span>-d<span class="w"> </span>data
 </code></pre></div>
 <h2 id="5-resume-interrupted-multi-gb-downloads">5. Resume interrupted multi-GB downloads<a class="headerlink" href="#5-resume-interrupted-multi-gb-downloads" title="Permanent link">&para;</a></h2>
@@ -2771,14 +2779,14 @@ default; <code>--no-verify-checksums</code> skips it.</p>
 <p>Existing files whose size matches are skipped without re-reading them. To also
 verify an existing copy's checksum — useful after copying a data directory
 between machines — add <code>--verify-existing</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--verify-existing
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--verify-existing
 </code></pre></div>
 <p>Use <code>--overwrite</code> to re-download everything regardless of what is present.</p>
 <h2 id="7-preview-without-downloading">7. Preview without downloading<a class="headerlink" href="#7-preview-without-downloading" title="Permanent link">&para;</a></h2>
 <p><code>--dry-run</code> resolves every record and logs each file it would download, its
 size, and whether a copy already exists. It does not create directories or
 write files:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--dry-run
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-d<span class="w"> </span>data<span class="w"> </span>--dry-run
 </code></pre></div>
 <p>This is a good way to confirm the destination and selection before starting a
 multi-GB transfer.</p>
@@ -2790,14 +2798,14 @@ study:</p>
 <a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">powergenome.zenodo</span><span class="w"> </span><span class="kn">import</span> <span class="n">download_record_files</span><span class="p">,</span> <span class="n">get_record</span>
 <a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>
 <a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="c1"># Inspect a record without downloading</span>
-<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="n">record</span> <span class="o">=</span> <span class="n">get_record</span><span class="p">(</span><span class="s2">"10.5281/zenodo.22233228"</span><span class="p">)</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="n">record</span> <span class="o">=</span> <span class="n">get_record</span><span class="p">(</span><span class="s2">"10.5281/zenodo.25256662"</span><span class="p">)</span>
 <a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="nb">print</span><span class="p">(</span><span class="n">record</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">record</span><span class="o">.</span><span class="n">version</span><span class="p">)</span>
 <a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="k">for</span> <span class="n">file</span> <span class="ow">in</span> <span class="n">record</span><span class="o">.</span><span class="n">files</span><span class="p">:</span>
 <a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">file</span><span class="o">.</span><span class="n">key</span><span class="p">,</span> <span class="n">file</span><span class="o">.</span><span class="n">size</span><span class="p">,</span> <span class="n">file</span><span class="o">.</span><span class="n">checksum</span><span class="p">)</span>
 <a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a>
 <a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="c1"># Download a subset into data_location</span>
 <a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a><span class="n">summary</span> <span class="o">=</span> <span class="n">download_record_files</span><span class="p">(</span>
-<a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a>    <span class="s2">"22233228"</span><span class="p">,</span>
+<a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a>    <span class="s2">"25256662"</span><span class="p">,</span>
 <a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a>    <span class="n">Path</span><span class="p">(</span><span class="s2">"data/zenodo"</span><span class="p">),</span>
 <a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a>    <span class="n">files</span><span class="o">=</span><span class="p">[</span><span class="s2">"*.csv"</span><span class="p">],</span>
 <a id="__codelineno-9-16" name="__codelineno-9-16" href="#__codelineno-9-16"></a>    <span class="n">max_workers</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
@@ -2815,12 +2823,12 @@ GUI, pass a callback:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">show</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">downloaded</span><span class="p">,</span> <span class="n">total</span><span class="p">):</span>
 <a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">downloaded</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">total</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 <a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">download_record_files</span><span class="p">(</span><span class="s2">"22233228"</span><span class="p">,</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"data"</span><span class="p">),</span> <span class="n">files</span><span class="o">=</span><span class="p">[</span><span class="s2">"*.csv"</span><span class="p">],</span> <span class="n">progress</span><span class="o">=</span><span class="n">show</span><span class="p">)</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">download_record_files</span><span class="p">(</span><span class="s2">"25256662"</span><span class="p">,</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"data"</span><span class="p">),</span> <span class="n">files</span><span class="o">=</span><span class="p">[</span><span class="s2">"*.csv"</span><span class="p">],</span> <span class="n">progress</span><span class="o">=</span><span class="n">show</span><span class="p">)</span>
 </code></pre></div>
 <h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h2>
 <h3 id="a-destination-is-required"><code>A destination is required</code><a class="headerlink" href="#a-destination-is-required" title="Permanent link">&para;</a></h3>
 <p>Pass <code>-d PATH</code>, or <code>-sf</code> with settings that define <code>data_location</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>download_zenodo_data<span class="w"> </span><span class="m">22233228</span><span class="w"> </span>-sf<span class="w"> </span>settings/data.yml
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>download_zenodo_data<span class="w"> </span><span class="m">25256662</span><span class="w"> </span>-sf<span class="w"> </span>settings/data.yml
 </code></pre></div>
 <h3 id="could-not-resolve-zenodo-doi"><code>Could not resolve Zenodo DOI</code><a class="headerlink" href="#could-not-resolve-zenodo-doi" title="Permanent link">&para;</a></h3>
 <p>Check the DOI, or pass the numeric record ID (visible in the Zenodo URL)
