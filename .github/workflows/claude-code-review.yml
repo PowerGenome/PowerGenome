@@ -18,6 +18,11 @@ jobs:
     #   github.event.pull_request.user.login == 'new-developer' ||
     #   github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR'
 
+    # pre-commit.ci pushes formatting fixes to PR branches. The review action
+    # refuses bot actors, so skip those runs instead of failing; the review of
+    # the human push before it still stands.
+    if: github.actor != 'pre-commit-ci[bot]'
+
     runs-on: ubuntu-latest
     permissions:
       contents: read
