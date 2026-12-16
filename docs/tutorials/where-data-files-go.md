@@ -151,20 +151,20 @@ points below. Check them in settings you write by hand.
 
 **Set `zone_set`.** All five existing resource groups (onshore wind, solar,
 offshore wind, conventional hydro and run-of-river hydro) hold sites for both zone
-sets. PowerGenome raises an error unless [`zone_set`](../reference/settings/regions.md#zone_set)
+sets, and so does the plant-region map (`plant_region_map.csv`). PowerGenome
+raises an error unless [`zone_set`](../reference/settings/regions.md#zone_set)
 names one of them:
 
 ```yaml
 zone_set: z90
 ```
 
-**Filter core tables on `zone_set`.** The `zone_set` setting does not filter data
-tables. These core tables hold rows for both zone sets, so give each one a
-`zone_set` filter:
+**Filter the other core tables on `zone_set`.** The `zone_set` setting does not
+filter other data tables. These core tables hold rows for both zone sets, so give
+each one a `zone_set` filter:
 
 | Setting | File |
 | --- | --- |
-| `plant_region_table` | `plant_region_map.csv` |
 | `demand_table` | `reeds_load_transformed.parquet` |
 | `transmission_constraints_table` | `transmission_capacity_reeds.csv` |
 | `fuel_price_table` | `fuel_prices.parquet` |
@@ -173,15 +173,11 @@ tables. These core tables hold rows for both zone sets, so give each one a
 | `distributed_profiles_table` | `distributed_profiles.parquet` |
 
 ```yaml
-plant_region_table:
-  table_name: plant_region_map.csv
+demand_table:
+  table_name: reeds_load_transformed.parquet
   filters:
     - - [zone_set, '=', z90]
 ```
-
-The plant-region map matters most. It lists every plant once per zone set, and
-PowerGenome joins it to the generators table on `plant_id`, so without the filter
-each existing plant appears twice.
 
 **Choose weather years.** The profiles and demand cover 15 weather years: 2007
 to 2013 and 2016 to 2023. There is no data for 2014 or 2015. If `weather_year`

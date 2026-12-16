@@ -64,7 +64,8 @@ region_aggregations:
 ### `zone_set`
 
 **Type**: String
-**Required**: When resource group metadata holds more than one zone set
+**Required**: When resource group metadata or the plant-region map holds more
+than one zone set
 **Default**: None
 **Example**: `z134`
 
@@ -91,25 +92,23 @@ How each kind of input uses the setting:
     - Metadata with several zone sets raises an error unless `zone_set` is set.
     - A `zone_set` that is not in the metadata raises an error.
     - Metadata without a `zone_set` column is used as is.
-- **Data tables** with a `zone_set` column, such as the plant-region map: not
-  filtered by this setting. Filter them with their own `filters`:
-
-    ```yaml
-    plant_region_table:
-      table_name: plant_region_map.csv
-      filters:
-        - - [zone_set, '=', z134]
-    ```
-
-    An unfiltered plant-region map lists each plant once per zone set, so every
-    existing plant appears twice after the join on `plant_id`.
+- **The plant-region map** (`plant_region_table`) with a `zone_set` column
+  follows the same rules as resource group metadata. After that, each
+  `plant_id` must appear exactly once, or PowerGenome raises an error.
+  Generators are joined to this table on `plant_id` alone, so a plant listed
+  once per zone set would otherwise be counted once per zone set. Filtering
+  the table to one zone set with its own `filters`, as the PowerGenome tools
+  app writes, also works and needs no `zone_set` setting.
+- **Other data tables** with a `zone_set` column are not filtered by this
+  setting. Filter them with their own `filters`.
 
 !!! note
     Since release `2026.12.15.v1`, all five PowerGenome-data existing resource
     groups (onshore wind, solar, offshore wind, conventional and run-of-river
-    hydro) hold both `z134` and `z90`, so settings that use them must set
-    `zone_set`. Seven core tables also hold both zone sets and need a `zone_set`
-    filter; see
+    hydro) and its `plant_region_map.csv` hold both `z134` and `z90`, so settings
+    that use them must set `zone_set` (or, for the plant-region map, filter it to
+    one zone set). Six other core tables also hold both zone sets and need a
+    `zone_set` filter; see
     [Using the 2026.12.15 data release](../../tutorials/where-data-files-go.md#using-the-20261215-data-release).
 
 ## Regional Capacity Reserves
