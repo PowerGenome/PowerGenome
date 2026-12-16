@@ -62,8 +62,12 @@ Maps EIA plant IDs to model regions. Only plants listed here will be included in
 
 | Column | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `plant_id` | integer | Yes | EIA plant ID; must match `generation` table |
+| `plant_id` | integer | Yes | EIA plant ID; must match `generation` table. Must be unique within the zone set used |
 | `region` | string | Yes | Base region or unaggregated model region name |
+| `zone_set` | string | No | Zone set of the row. A table with several zone sets needs the [`zone_set`](../settings/regions.md#zone_set) setting or a filter on this column |
+
+A `plant_id` listed more than once in the rows used raises an error, because
+every generator at that plant would otherwise be counted once per row.
 
 ---
 
