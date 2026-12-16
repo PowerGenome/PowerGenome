@@ -7,7 +7,7 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
-## [0.11.0] - 2026-12-14
+## [0.11.0] - 2026-12-16
 
 ### Added
 
