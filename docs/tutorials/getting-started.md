@@ -75,7 +75,7 @@ my_study/
     The published source datasets live on Zenodo. Download a record into your
     `data/` folder with
     [`download_zenodo_data`](../how-to/download-data.md) — for example
-    `download_zenodo_data 22233228 -sf settings`.
+    `download_zenodo_data 25256662 -sf settings`.
 
 ## Running Your First Model
 

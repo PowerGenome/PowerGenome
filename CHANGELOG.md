@@ -27,6 +27,14 @@ and this project adheres to Semantic Versioning.
   error that lists the years the table holds. The supplemental demand table is
   interpolated the same way when it has a `year` column; a planning year after
   its last year logs a warning and adds no supplemental demand.
+- The documentation covers PowerGenome-data release `2026.12.15.v1` (Zenodo
+  records 25256662, 25256813 and 25256713). A new section in "Where data files
+  go" lists the settings the release needs: `zone_set` for the existing resource
+  groups, which all hold both `z134` and `z90`; a `zone_set` filter on seven core
+  tables, including the plant-region map, which otherwise lists every plant
+  twice; `weather_year`, since the data now covers 15 weather years (2007-2013
+  and 2016-2023); and the demand table's new model years (2021 and every fifth
+  year from 2025 to 2050) and scenario name (`EER2025_IRAlow`).
 
 ### Changed
 
