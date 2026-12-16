@@ -11,6 +11,7 @@ from powergenome.GenX import (
     FolderStructure,
     GenXInputData,
     cap_retire_within_period,
+    check_existing_storage_duration,
     check_retirement_budget,
     check_vre_profiles,
     create_multistage_df,
@@ -1974,3 +1975,77 @@ def test_floored_requirements_never_exceed_rounded_capacity():
             floor_retirement_requirements(required), "Inputs", period, budget
         )
     assert budget["Inputs"]["A"]["remaining"]["mw"] == 0.0
+
+
+class TestCheckExistingStorageDuration:
+    @staticmethod
+    def _gens():
+        return pd.DataFrame(
+            {
+                "Resource": [
+                    "A_pumped_storage_1",  # 76 h, above max
+                    "B_pumped_storage_1",  # 4 h, below min
+                    "C_pumped_storage_1",  # 10 h, within bounds
+                    "C_pumped_storage_new",  # new build, no existing capacity
+                    "C_battery_1",  # 4 h, no duration bounds
+                    "C_natural_gas_1",  # not storage
+                ],
+                "Existing_Cap_MW": [2246.9, 30.0, 100.0, 0.0, 50.0, 500.0],
+                "Existing_Cap_MWh": [170779.1, 120.0, 1000.0, 0.0, 200.0, 0.0],
+                "Min_Duration": [8, 8, 8, 8, np.nan, np.nan],
+                "Max_Duration": [20, 20, 20, 20, np.nan, np.nan],
+                "Can_Retire": [1, 0, 1, 1, 1, 1],
+            }
+        )
+
+    def test_warns_and_lists_conflicts(self, caplog):
+        df = self._gens()
+        with caplog.at_level(logging.WARNING):
+            out = check_existing_storage_duration(df)
+        pd.testing.assert_frame_equal(out, self._gens())
+        assert "2 existing storage resource(s)" in caplog.text
+        assert "A_pumped_storage_1" in caplog.text
+        assert "B_pumped_storage_1" in caplog.text
+        assert "C_pumped_storage_1" not in caplog.text
+        assert "C_battery_1" not in caplog.text
+
+    def test_no_warning_within_bounds(self, caplog):
+        df = self._gens().iloc[2:]
+        with caplog.at_level(logging.WARNING):
+            check_existing_storage_duration(df)
+        assert caplog.text == ""
+
+    def test_zero_max_duration_ignored(self, caplog):
+        df = pd.DataFrame(
+            {
+                "Resource": ["A_battery_1"],
+                "Existing_Cap_MW": [10.0],
+                "Existing_Cap_MWh": [40.0],
+                "Min_Duration": [1.0],
+                "Max_Duration": [0.0],
+            }
+        )
+        with caplog.at_level(logging.WARNING):
+            check_existing_storage_duration(df)
+        assert caplog.text == ""
+
+    def test_rounding_tolerance(self, caplog):
+        df = pd.DataFrame(
+            {
+                "Resource": ["A_battery_1"],
+                "Existing_Cap_MW": [3.0],
+                "Existing_Cap_MWh": [11.999],
+                "Min_Duration": [4.0],
+                "Max_Duration": [4.0],
+            }
+        )
+        with caplog.at_level(logging.WARNING):
+            check_existing_storage_duration(df)
+        assert caplog.text == ""
+
+    def test_missing_columns_noop(self, caplog):
+        df = pd.DataFrame({"Resource": ["A"], "Existing_Cap_MW": [1.0]})
+        with caplog.at_level(logging.WARNING):
+            out = check_existing_storage_duration(df)
+        assert out is df
+        assert caplog.text == ""
