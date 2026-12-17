@@ -840,6 +840,19 @@ def test_create_policy_df_valid_values():
     result = create_policy_df(valid_esr_df, esr_policy)
     assert not result.empty, "Should accept valid ESR values (0 and 1)"
 
+    # Fractional ESR values give partial credit in GenX and pass through unchanged
+    fractional_esr_df = pd.DataFrame(
+        {
+            "Resource": ["gen_1", "gen_2", "gen_3"],
+            "ESR_1": [0.4, 1.0, 0.0],
+            "ESR_2": [0.12, 0.0, 0.0],
+        }
+    )
+    result = create_policy_df(fractional_esr_df, esr_policy)
+    assert list(result["Resource"]) == ["gen_1", "gen_2"]
+    assert list(result["ESR_1"]) == [0.4, 1.0]
+    assert list(result["ESR_2"]) == [0.12, 0.0]
+
     # Valid CapRes values
     valid_cap_res_df = pd.DataFrame(
         {
@@ -900,17 +913,27 @@ def test_create_policy_df_object_dtype_policy_columns():
 
 def test_create_policy_df_invalid_values():
     """Test value validation rules for different policy types."""
-    # Test ESR_ validation (must be 0 or 1)
-    invalid_esr_df = pd.DataFrame(
-        {
-            "Resource": ["gen_1", "gen_2"],
-            "ESR_1": [0.5, 1],  # 0.5 is invalid
-            "ESR_2": [0, 1],
-        }
-    )
+    # Test ESR_ validation (must be between 0 and 1)
     esr_policy = {"oldtag": "ESR_", "newtag": "ESR_"}
+    for bad_value in [1.5, -0.1]:
+        invalid_esr_df = pd.DataFrame(
+            {
+                "Resource": ["gen_1", "gen_2"],
+                "ESR_1": [bad_value, 1],
+                "ESR_2": [0, 1],
+            }
+        )
+        with pytest.raises(ValueError, match="can only have values between 0 and 1"):
+            create_policy_df(invalid_esr_df, esr_policy)
+
+    # MinCapTag_ stays binary even though ESR_ accepts fractions
+    fractional_min_cap_df = pd.DataFrame(
+        {"Resource": ["gen_1", "gen_2"], "MinCapTag_1": [0.5, 1]}
+    )
     with pytest.raises(ValueError, match="can only have values 0 or 1"):
-        create_policy_df(invalid_esr_df, esr_policy)
+        create_policy_df(
+            fractional_min_cap_df, {"oldtag": "MinCapTag_", "newtag": "Min_Cap_"}
+        )
 
     # Test MinCapTag_ validation (must be 0 or 1)
     invalid_min_cap_df = pd.DataFrame(
