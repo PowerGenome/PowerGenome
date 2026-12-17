@@ -1612,18 +1612,18 @@ def create_policy_df(df: pd.DataFrame, policy_info: Dict[str, str]) -> pd.DataFr
     if "Resource" not in df.columns:
         raise KeyError("The 'Resource' column is missing from the dataframe.")
 
-    # Check that ESR_, MinCapTag_, and MaxCapTag_ columns only have values equal to 0 or 1
-    # and CapRes_ columns only have values between 0 and 1
+    # MinCapTag_ and MaxCapTag_ columns are membership flags, so they can only be
+    # 0 or 1. ESR_ and CapRes_ columns are coefficients in GenX (the share of
+    # generation that earns ESR credits, or the capacity derating factor), so
+    # they can take any value between 0 and 1.
     for col in df.columns:
-        if (
-            col.startswith("ESR_")
-            or col.startswith("MinCapTag_")
-            or col.startswith("MaxCapTag_")
-        ):
+        if col.startswith("MinCapTag_") or col.startswith("MaxCapTag_"):
             if not df[col].isin([0, 1]).all():
                 raise ValueError(f"The column {col} can only have values 0 or 1.")
-        elif col.startswith("CapRes_"):
-            if not (df[col] >= 0).all() or not (df[col] <= 1).all():
+        elif col.startswith("ESR_") or col.startswith("CapRes_"):
+            # Non-numeric values become NaN, which fails the range check
+            values = pd.to_numeric(df[col], errors="coerce")
+            if not values.between(0, 1).all():
                 raise ValueError(
                     f"The column {col} can only have values between 0 and 1."
                 )

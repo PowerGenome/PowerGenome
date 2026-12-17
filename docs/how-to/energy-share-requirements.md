@@ -161,7 +161,9 @@ model_tag_values:
     Coal: 0
 ```
 
-Only resources with tag value `1` count toward the corresponding constraint.
+Resources with tag value `1` count fully toward the corresponding constraint
+and resources with `0` do not count. Values between 0 and 1 give partial
+credit (see [Step 4](#step-4-partial-credits)).
 Both published examples use this split: `ESR_1` covers renewables, `ESR_2` adds
 nuclear and CCS, and `ESR_3` stays at zero.
 
@@ -171,12 +173,35 @@ the examples above to match.
 
 ---
 
-## Step 4: Clean Energy Standard (CES) credits
+## Step 4: Partial credits
 
-PowerGenome's GenX output validates `ESR_*` resource tags as binary values.
-It does not calculate emission-rate-based fractional CES credits from an
-`ESR_CES_numerator` setting. Use binary eligibility or configure a different
-policy mechanism in the downstream model.
+An `ESR_*` tag value can be any number from 0 to 1. GenX multiplies a
+resource's generation by its tag value in the ESR constraint, so a value of
+`0.4` means 40% of that resource's generation earns credits. PowerGenome raises
+an error for values outside this range.
+
+Fractional values are useful when:
+
+- A state credits only part of a technology's output, such as the share of
+  existing hydro that counts toward an RPS.
+- One ESR constraint covers a trading zone with several states whose
+  eligibility rules differ. Weight the tag by the share of the zone's required
+  MWh set by states that accept the resource. For example, if California sets
+  60% of a zone's requirement and a state that accepts large hydro sets 40%,
+  conventional hydro in that zone gets a tag of `0.4`.
+
+Use `regional_tag_values` to set a fraction for one region:
+
+```yaml
+regional_tag_values:
+  CA_N:
+    ESR_1:
+      Conventional Hydroelectric: 0.12
+```
+
+PowerGenome does not calculate emission-rate-based CES credits from an
+`ESR_CES_numerator` setting. Compute those fractions yourself and set them as
+tag values, or configure a different policy mechanism in the downstream model.
 
 ---
 
@@ -186,7 +211,7 @@ After running PowerGenome, check the output:
 
 **`policies/Energy_share_requirement.csv`** — should have one row per zone and one `ESR_<N>` column with the fraction you specified.
 
-**`resources/policy_assignments/Resource_energy_share_requirement.csv`** — should have one row per resource with `ESR_<N>` = 1 for eligible resources and 0 for others.
+**`resources/policy_assignments/Resource_energy_share_requirement.csv`** — should have one row per resource that counts toward at least one constraint, with `ESR_<N>` set to the resource's tag value (1 for full credit, a fraction for partial credit, 0 for none).
 
 Cross-check that the technologies you expect to be eligible are marked `1`.
 

@@ -245,7 +245,7 @@ the file are omitted.
 | Column | Description |
 |---|---|
 | `Resource` | Resource name |
-| `ESR_{N}` | Eligibility for ESR N (0 or 1) |
+| `ESR_{N}` | Share of generation that counts toward ESR N (0–1) |
 
 ### `Resource_capacity_reserve_margin.csv`
 

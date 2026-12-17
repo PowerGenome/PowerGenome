@@ -208,6 +208,7 @@ model_tag_values:
 !!! note "Practical notes"
 
     - All tag values default to `0`; only set entries that should be eligible
+    - `ESR_*` values can be fractions between 0 and 1 to give partial credit; GenX multiplies generation by the tag value. `MinCapTag_*` and `MaxCapTag_*` must be 0 or 1
     - Region-specific ESR tags can be applied via `regional_tag_values` when a policy limits deliverability to certain regions (e.g., only PJM resources satisfy a New Jersey RPS)
     - Technology matching is substring-based, so short patterns (e.g., `Wind`) will match many technologies. Use longer strings to avoid accidental eligibility
 

@@ -7,6 +7,14 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- `ESR_*` resource tags accept any value from 0 to 1 instead of only 0 or 1.
+  GenX multiplies generation by the tag value, so a fraction gives partial
+  credit toward an energy share requirement, such as the share of hydro a state
+  RPS counts. `MinCapTag_*` and `MaxCapTag_*` tags must still be 0 or 1. An `ESR_*`
+  or `CapRes_*` value that is not a number raises a `ValueError` (#553).
+
 ## [0.11.0] - 2026-12-16
 
 ### Added
