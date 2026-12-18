@@ -637,3 +637,176 @@ class TestInsertTxCosts:
         # Should successfully merge available data, ignore rows with NA zones
         assert not result.empty
         assert result.loc[0, "Line_Reinforcement_Cost_per_MWyr"] == 1000
+
+
+class TestAsymmetricTransmission:
+    """Directional (forward/reverse) capacity columns in the transmission table."""
+
+    @pytest.fixture
+    def directional_data(self):
+        # One row per base-region pair. Forward is region_from -> region_to.
+        return pd.DataFrame(
+            {
+                "region_from": ["A", "A", "B"],
+                "region_to": ["B", "C", "C"],
+                "firm_ttc_mw": [150.0, 250.0, 300.0],
+                "firm_ttc_mw_forward": [100.0, 200.0, 250.0],
+                "firm_ttc_mw_reverse": [200.0, 300.0, 350.0],
+            }
+        )
+
+    @patch("powergenome.database.DataManager.get_data")
+    def test_directional_columns_used_by_default(
+        self, mock_get_data, directional_data, sample_settings
+    ):
+        mock_get_data.return_value = directional_data
+        result = agg_transmission_constraints(
+            model_regions=["A", "B", "C"],
+            zone_num_map={"A": 1, "B": 2, "C": 3},
+            tx_value_col="firm_ttc_mw",
+        )
+        result = result.set_index("transmission_path_name")
+        assert result.loc["A_to_B", "Line_Max_Flow_MW"] == 100.0
+        assert result.loc["A_to_B", "Line_Max_Flow_Reverse_MW"] == 200.0
+        assert result.loc["B_to_C", "Line_Max_Flow_MW"] == 250.0
+        assert result.loc["B_to_C", "Line_Max_Flow_Reverse_MW"] == 350.0
+        assert result["Line_Max_Flow_Reverse_MW"].dtype == "Float64"
+
+    @patch("powergenome.database.DataManager.get_data")
+    def test_flipped_when_model_region_order_differs(
+        self, mock_get_data, directional_data, sample_settings
+    ):
+        """A line is oriented by model_regions order, swapping forward and reverse."""
+        mock_get_data.return_value = directional_data
+        result = agg_transmission_constraints(
+            model_regions=["C", "B", "A"],
+            zone_num_map={"C": 1, "B": 2, "A": 3},
+            tx_value_col="firm_ttc_mw",
+        )
+        result = result.set_index("transmission_path_name")
+        assert set(result.index.dropna()) == {"C_to_B", "C_to_A", "B_to_A"}
+        assert result.loc["B_to_A", "Line_Max_Flow_MW"] == 200.0
+        assert result.loc["B_to_A", "Line_Max_Flow_Reverse_MW"] == 100.0
+        assert result.loc["C_to_B", "Start_Zone"] == 1
+        assert result.loc["C_to_B", "Line_Max_Flow_MW"] == 350.0
+        assert result.loc["C_to_B", "Line_Max_Flow_Reverse_MW"] == 250.0
+
+    @patch("powergenome.database.DataManager.get_data")
+    def test_aggregation_combines_both_orientations(self, mock_get_data):
+        """Base rows mapping to AB->CD and CD->AB become one line."""
+        mock_get_data.return_value = pd.DataFrame(
+            {
+                "region_from": ["A", "B", "A"],
+                "region_to": ["C", "D", "B"],
+                "firm_ttc_mw": [15.0, 35.0, 999.0],
+                "firm_ttc_mw_forward": [10.0, 30.0, 999.0],
+                "firm_ttc_mw_reverse": [20.0, 40.0, 999.0],
+            }
+        )
+        result = agg_transmission_constraints(
+            model_regions=["AD", "BC"],
+            zone_num_map={"AD": 1, "BC": 2},
+            region_aggregations={"AD": ["A", "D"], "BC": ["B", "C"]},
+            tx_value_col="firm_ttc_mw",
+        ).dropna(subset=["Network_Lines"])
+        # A->C is AD->BC (10 fwd, 20 rev). B->D is BC->AD, so it flips to
+        # AD->BC with 40 fwd and 30 rev. A->B is also AD->BC (999 each way).
+        assert len(result) == 1
+        row = result.iloc[0]
+        assert row["transmission_path_name"] == "AD_to_BC"
+        assert row["Line_Max_Flow_MW"] == 10.0 + 40.0 + 999.0
+        assert row["Line_Max_Flow_Reverse_MW"] == 20.0 + 30.0 + 999.0
+
+    @patch("powergenome.database.DataManager.get_data")
+    def test_setting_false_uses_symmetric_column(
+        self, mock_get_data, directional_data, sample_settings
+    ):
+        mock_get_data.return_value = directional_data
+        result = agg_transmission_constraints(
+            model_regions=["A", "B", "C"],
+            zone_num_map={"A": 1, "B": 2, "C": 3},
+            tx_value_col="firm_ttc_mw",
+            asymmetric_transmission=False,
+        )
+        assert "Line_Max_Flow_Reverse_MW" not in result.columns
+        result = result.set_index("transmission_path_name")
+        assert result.loc["A_to_B", "Line_Max_Flow_MW"] == 150.0
+
+    @patch("powergenome.database.DataManager.get_data")
+    def test_setting_true_requires_columns(
+        self, mock_get_data, sample_transmission_data, sample_settings
+    ):
+        mock_get_data.return_value = sample_transmission_data
+        with pytest.raises(KeyError, match="firm_ttc_mw_forward"):
+            agg_transmission_constraints(
+                model_regions=["A", "B", "C"],
+                zone_num_map={"A": 1, "B": 2, "C": 3},
+                tx_value_col="firm_ttc_mw",
+                asymmetric_transmission=True,
+            )
+
+    @patch("powergenome.database.DataManager.get_data")
+    def test_no_directional_columns_is_unchanged(
+        self, mock_get_data, sample_transmission_data, sample_settings
+    ):
+        mock_get_data.return_value = sample_transmission_data
+        result = agg_transmission_constraints(
+            model_regions=["A", "B", "C"],
+            zone_num_map={"A": 1, "B": 2, "C": 3},
+            tx_value_col="firm_ttc_mw",
+        )
+        assert "Line_Max_Flow_Reverse_MW" not in result.columns
+
+    @patch("powergenome.database.DataManager.get_data")
+    def test_pair_listed_both_ways_raises(self, mock_get_data, sample_settings):
+        mock_get_data.return_value = pd.DataFrame(
+            {
+                "region_from": ["A", "B"],
+                "region_to": ["B", "A"],
+                "firm_ttc_mw": [150.0, 150.0],
+                "firm_ttc_mw_forward": [100.0, 200.0],
+                "firm_ttc_mw_reverse": [200.0, 100.0],
+            }
+        )
+        with pytest.raises(KeyError, match="both directions"):
+            agg_transmission_constraints(
+                model_regions=["A", "B"],
+                zone_num_map={"A": 1, "B": 2},
+                tx_value_col="firm_ttc_mw",
+            )
+
+    @patch("powergenome.database.DataManager.get_data")
+    def test_uses_suffixes_of_tx_value_col(self, mock_get_data, sample_settings):
+        mock_get_data.return_value = pd.DataFrame(
+            {
+                "region_from": ["A"],
+                "region_to": ["B"],
+                "firm_ttc_mw": [150.0],
+                "firm_ttc_mw_forward": [100.0],
+                "firm_ttc_mw_reverse": [200.0],
+                "nonfirm_ttc_mw": [300.0],
+            }
+        )
+        result = agg_transmission_constraints(
+            model_regions=["A", "B"],
+            zone_num_map={"A": 1, "B": 2},
+            tx_value_col="nonfirm_ttc_mw",
+        )
+        assert "Line_Max_Flow_Reverse_MW" not in result.columns
+        assert result["Line_Max_Flow_MW"].iloc[0] == 300.0
+
+
+def test_network_max_reinforcement_uses_two_way_average():
+    from powergenome.GenX import network_max_reinforcement
+
+    tx = pd.DataFrame(
+        {
+            "Line_Max_Flow_MW": [100.0, 400.0],
+            "Line_Max_Flow_Reverse_MW": [300.0, None],
+        }
+    )
+    out = network_max_reinforcement(
+        tx, settings={"tx_expansion_per_period": 0.5, "tx_expansion_mw_per_period": 0}
+    )
+    # Line 1: average 200 -> 100 MW. Line 2: blank reverse uses forward -> 200 MW.
+    assert out["Line_Max_Reinforcement_MW"].tolist() == [100.0, 200.0]

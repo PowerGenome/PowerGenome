@@ -710,6 +710,14 @@ def test_make_powerlines_csv(network):
     assert list(tx_df["lifetime"]) == [60.0, 60.0]
 
 
+def test_make_powerlines_csv_averages_asymmetric_capacity(network):
+    network["Line_Max_Flow_Reverse_MW"] = [700.0, 500.0]
+    tx_df = make_powerlines_csv(network)
+    assert tx_df.loc[0, "existing_capacity"] == 600.0
+    assert tx_df.loc[0, "max_capacity"] == 850.0
+    assert tx_df.loc[1, "existing_capacity"] == 500.0
+
+
 def test_make_multistage_powerlines_csv_without_total_limit(network):
     network["Line_Max_Reinforcement_MW"] = [250.0, -1.0]
     tx_df = make_powerlines_csv(network, multistage=True)

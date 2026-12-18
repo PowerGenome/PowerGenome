@@ -37,8 +37,49 @@ transmission_constraints_table:
 - `region_to`: Destination base region
 - `firm_ttc_mw`: Firm transmission capacity (MW)
 - `nonfirm_ttc_mw`: Non-firm capacity (optional)
+- `firm_ttc_mw_forward`, `firm_ttc_mw_reverse`: Capacity in each direction
+  (optional). `_forward` is from `region_from` to `region_to`, `_reverse` the
+  opposite. The suffixes pair with whichever column `tx_value_col` names.
 
 PowerGenome aggregates these constraints across base regions according to `region_aggregations`.
+
+### `asymmetric_transmission`
+
+**Type**: Boolean
+**Required**: No
+**Default**: unset (use directional columns when the table has them)
+
+Whether each line gets a separate capacity in each direction, read from the
+`<tx_value_col>_forward` and `<tx_value_col>_reverse` columns.
+
+- Unset: use the directional columns if the table has both, otherwise use
+  `tx_value_col` in both directions.
+- `true`: require the directional columns; raise an error if either is missing.
+- `false`: always use `tx_value_col` in both directions (the behavior before
+  directional columns existed).
+
+```yaml
+asymmetric_transmission: false
+```
+
+With directional capacity, each model-region pair is a single line that starts
+at the region listed first in `model_regions`. Base-region rows are combined
+whichever way they are oriented: a row listed in the opposite order has its
+forward and reverse values swapped before they are summed. A table with these
+columns must list each region pair on one row; a pair listed in both directions
+raises an error.
+
+`Network.csv` then has `Line_Max_Flow_MW` (from `Start_Zone` to `End_Zone`) and
+`Line_Max_Flow_Reverse_MW` (from `End_Zone` to `Start_Zone`). GenX expands lines
+symmetrically: each MW of reinforcement adds 1 MW in both directions. The
+fractional limit `tx_expansion_per_period` applies to the average of the two
+directions. Macro lines have one capacity, so Macro inputs use that average.
+
+!!! note "GenX version"
+    `Line_Max_Flow_Reverse_MW` needs a GenX version with asymmetric transmission
+    support. Older versions ignore the column and use `Line_Max_Flow_MW`, the
+    forward capacity, in both directions. Set `asymmetric_transmission: false`
+    for those versions to keep using the average.
 
 ### `transmission_cost_table`
 
@@ -166,7 +207,9 @@ PowerGenome generates these GenX transmission files:
 - `Network_zones`: Zone labels
 - `Network_Lines`: Line ID number
 - `Start_Zone`, `End_Zone`: Numeric zone identifiers for each line
-- `Line_Max_Flow_MW`: Existing capacity
+- `Line_Max_Flow_MW`: Existing capacity (from `Start_Zone` to `End_Zone`)
+- `Line_Max_Flow_Reverse_MW`: Existing capacity from `End_Zone` to `Start_Zone`
+  (only with [directional capacity](#asymmetric_transmission))
 - `transmission_path_name`: Human-readable name
 - `Line_Loss_Percentage`: Loss fraction
 - `Line_Reinforcement_Cost_per_MWyr`: Annualized expansion cost
