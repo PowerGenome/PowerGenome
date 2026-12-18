@@ -759,7 +759,8 @@ def network_max_reinforcement(
         # Reinforcement adds the same capacity in both directions, so size the
         # fractional limit from the line's average capacity over the two directions.
         line_max_flow = (
-            line_max_flow + transmission["Line_Max_Flow_Reverse_MW"].fillna(line_max_flow)
+            line_max_flow
+            + transmission["Line_Max_Flow_Reverse_MW"].fillna(line_max_flow)
         ) / 2
     calculated_values = line_max_flow * max_expansion
     transmission.loc[:, "Line_Max_Reinforcement_MW"] = calculated_values.where(
