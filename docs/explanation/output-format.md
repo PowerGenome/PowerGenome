@@ -83,7 +83,8 @@ Transmission network topology. One row per network line (inter-regional connecti
 | `Network_Lines` | Line identifier |
 | `Network_zones` | Zone label (for example `z1`); rows also carry line data |
 | `Start_Zone`, `End_Zone` | Numeric zone identifiers at each end of a line |
-| `Line_Max_Flow_MW` | Maximum power flow in MW |
+| `Line_Max_Flow_MW` | Maximum power flow in MW (from `Start_Zone` to `End_Zone`) |
+| `Line_Max_Flow_Reverse_MW` | Maximum power flow in MW from `End_Zone` to `Start_Zone`; only written when the transmission table has directional capacity (see `asymmetric_transmission`) |
 | `Line_Loss_Percentage` | Fraction of power lost in transmission |
 | `Line_Max_Reinforcement_MW` | Maximum expansion allowed (if `tx_expansion_per_period` or `tx_expansion_mw_per_period` is set) |
 | `Line_Reinforcement_Cost_per_MWyr` | Annualized cost to expand line by 1 MW |
@@ -239,7 +240,7 @@ on the data and options used.
 | CO2 emissions | `emission_rate` = fuel CO2 content / 0.29307107, plus a `co2_sink` node |
 | `Eff_Up` / `Eff_Down` | `charge_efficiency` / `discharge_efficiency` (storage, hydro) |
 | `New_Build` / `Can_Retire` | `can_expand` / `can_retire` |
-| `Line_Max_Flow_MW` + reinforcement | `existing_capacity` + `max_capacity` on a `TransmissionLink` |
+| `Line_Max_Flow_MW` + reinforcement | `existing_capacity` + `max_capacity` on a `TransmissionLink` (the average of `Line_Max_Flow_MW` and `Line_Max_Flow_Reverse_MW` when a line has both) |
 | VRE variability | Resource columns in `system/availability_<stage>.csv` |
 | Demand data | `Demand_MW_z<zone>` columns in `system/demand_<stage>.csv` and electricity nodes |
 | Fuel prices | per-(fuel, region) supply node + `system/fuel_prices_<stage>.csv` |

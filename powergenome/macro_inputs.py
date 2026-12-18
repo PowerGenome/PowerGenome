@@ -837,6 +837,7 @@ def make_powerlines_csv(
     if network is None or network.empty:
         return pd.DataFrame(columns=columns)
     records = []
+    asymmetric_lines = []
     for _, row in network.iterrows():
         start = _gen_value(row, "start_region")
         dest = _gen_value(row, "dest_region")
@@ -846,6 +847,12 @@ def make_powerlines_csv(
             continue
         line_id = f"{start}_to_{dest}"
         max_flow = _num(_gen_value(row, "Line_Max_Flow_MW", 0.0), 0.0)
+        reverse_flow = _num(_gen_value(row, "Line_Max_Flow_Reverse_MW"))
+        if reverse_flow is not None and reverse_flow != max_flow:
+            # Macro lines have one capacity for both directions. Use the average of
+            # the two directional limits, which matches the symmetric value.
+            asymmetric_lines.append(line_id)
+            max_flow = (max_flow + reverse_flow) / 2
         reinforcement = max(
             0.0, _num(_gen_value(row, "Line_Max_Reinforcement_MW"), 0.0)
         )
@@ -902,6 +909,12 @@ def make_powerlines_csv(
                 **financial,
                 **stage_limits,
             }
+        )
+    if asymmetric_lines:
+        logger.info(
+            "Macro transmission lines have one capacity for both directions. These "
+            "lines have different limits in each direction, so their average is used: %s",
+            ", ".join(asymmetric_lines),
         )
     return pd.DataFrame(records, columns=columns)
 

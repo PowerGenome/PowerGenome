@@ -38,13 +38,84 @@ def _validate_transmission_data(
         )
 
 
+# Suffixes of the directional capacity columns that pair with a ``tx_value_col``. For a
+# row with ``region_from`` A and ``region_to`` B, ``<col>_forward`` is the capacity from
+# A to B and ``<col>_reverse`` the capacity from B to A.
+FORWARD_SUFFIX = "_forward"
+REVERSE_SUFFIX = "_reverse"
+
+# Column names used internally once capacity has been split by direction.
+_FWD = "tx_forward_mw"
+_REV = "tx_reverse_mw"
+
+
+def _directional_cols(tx_value_col: str) -> tuple:
+    """Names of the forward and reverse columns that pair with ``tx_value_col``."""
+    return tx_value_col + FORWARD_SUFFIX, tx_value_col + REVERSE_SUFFIX
+
+
+def _use_directional_capacity(
+    df: pd.DataFrame, data_table: str, tx_value_col: str, asymmetric: bool = None
+) -> bool:
+    """Decide whether to read separate forward and reverse capacity columns.
+
+    ``asymmetric`` is ``None`` (use the directional columns if the table has both),
+    ``True`` (require them) or ``False`` (always use ``tx_value_col`` in both directions).
+    """
+    fwd_col, rev_col = _directional_cols(tx_value_col)
+    has_cols = fwd_col in df.columns and rev_col in df.columns
+    if asymmetric is False:
+        return False
+    if asymmetric and not has_cols:
+        raise KeyError(
+            "The setting 'asymmetric_transmission' is true, but the transmission "
+            f"capacity table '{data_table}' doesn't have both '{fwd_col}' and "
+            f"'{rev_col}' columns. Add them, or set 'asymmetric_transmission: false' "
+            f"to use '{tx_value_col}' in both directions."
+        )
+    if not has_cols:
+        logger.info(
+            "The transmission capacity table has no '%s'/'%s' columns, so '%s' is used "
+            "as the capacity in both directions of each line.",
+            fwd_col,
+            rev_col,
+            tx_value_col,
+        )
+    return has_cols
+
+
+def _validate_directional_data(
+    df: pd.DataFrame, data_table: str, tx_value_col: str
+) -> None:
+    """Check a table with forward/reverse columns lists each region pair only once.
+
+    A pair listed as both A->B and B->A would count each direction twice once the
+    rows are combined into one line.
+    """
+    pairs = set(zip(df["region_from"], df["region_to"]))
+    both_ways = sorted({tuple(sorted(p)) for p in pairs if (p[1], p[0]) in pairs})
+    if both_ways:
+        fwd_col, rev_col = _directional_cols(tx_value_col)
+        raise KeyError(
+            f"The transmission capacity table '{data_table}' has '{fwd_col}' and "
+            f"'{rev_col}' columns, so each region pair should be on one row with "
+            "capacity in each direction. These pairs are listed in both directions: "
+            f"{both_ways}"
+        )
+
+
 def _filter_and_map_regions(
     df: pd.DataFrame,
     model_regions: List[str],
     region_aggregations: Dict[str, List[str]],
-    tx_value_col: str,
+    tx_value_col,
 ) -> pd.DataFrame:
-    """Filter regions and map aggregated region names."""
+    """Filter regions and map aggregated region names.
+
+    ``tx_value_col`` is one capacity column name or a list of them; each is summed
+    over the base-region rows that map to the same model-region pair.
+    """
+    value_cols = [tx_value_col] if isinstance(tx_value_col, str) else list(tx_value_col)
     region_agg_map = reverse_dict_of_lists(region_aggregations or {})
 
     keep_regions = [
@@ -70,17 +141,46 @@ def _filter_and_map_regions(
         )
 
     # Aggregate transmission capacity
-    keep_cols = ["model_region_from", "model_region_to", tx_value_col]
+    keep_cols = ["model_region_from", "model_region_to"] + value_cols
     drop_cols = [c for c in filtered_df.columns if c not in keep_cols]
     filtered_df.drop(columns=drop_cols, inplace=True)
 
     return filtered_df.groupby(["model_region_from", "model_region_to"]).sum()
 
 
+def _orient_lines(df: pd.DataFrame, model_regions: List[str]) -> pd.DataFrame:
+    """Put every line in ``model_regions`` order and combine the two orientations.
+
+    ``df`` is indexed by (model_region_from, model_region_to) with the columns
+    ``_FWD`` and ``_REV``. Base-region rows can map to either orientation of the same
+    model-region pair (A->B from one row, B->A from another). Rows whose start region
+    comes later in ``model_regions`` are flipped, swapping forward and reverse, and
+    then summed, so each pair becomes a single line.
+    """
+    order = {r: i for i, r in enumerate(model_regions)}
+    out = df.reset_index()
+    out = out.loc[out["model_region_from"] != out["model_region_to"]]
+    flip = out["model_region_from"].map(order) > out["model_region_to"].map(order)
+    out.loc[flip, ["model_region_from", "model_region_to"]] = out.loc[
+        flip, ["model_region_to", "model_region_from"]
+    ].to_numpy()
+    out.loc[flip, [_FWD, _REV]] = out.loc[flip, [_REV, _FWD]].to_numpy()
+    return out.groupby(["model_region_from", "model_region_to"])[[_FWD, _REV]].sum()
+
+
 def _format_transmission_output(
-    df: pd.DataFrame, zones: List[str], zone_num_map: Dict[str, int], tx_value_col: str
+    df: pd.DataFrame,
+    zones: List[str],
+    zone_num_map: Dict[str, int],
+    tx_value_col: str,
+    reverse_col: str = None,
 ) -> pd.DataFrame:
-    """Format the transmission constraints DataFrame for output."""
+    """Format the transmission constraints DataFrame for output.
+
+    ``tx_value_col`` becomes ``Line_Max_Flow_MW``, the capacity from ``Start_Zone`` to
+    ``End_Zone``. If ``reverse_col`` is given it becomes ``Line_Max_Flow_Reverse_MW``,
+    the capacity from ``End_Zone`` to ``Start_Zone``.
+    """
     combos = list(itertools.combinations(zones, 2))
 
     # Add the reverse direction of each combination
@@ -100,6 +200,10 @@ def _format_transmission_output(
 
     output_df = pd.concat([output_df, network_lines, network_zones], axis=1)
     output_df["Line_Max_Flow_MW"] = output_df[tx_value_col]
+    flow_cols = ["Line_Max_Flow_MW"]
+    if reverse_col:
+        output_df["Line_Max_Flow_Reverse_MW"] = output_df[reverse_col]
+        flow_cols.append("Line_Max_Flow_Reverse_MW")
     output_df["transmission_path_name"] = (
         output_df["model_region_from"] + "_to_" + output_df["model_region_to"]
     )
@@ -111,7 +215,7 @@ def _format_transmission_output(
             "Network_Lines": "Int64",
             "Start_Zone": "Int64",
             "End_Zone": "Int64",
-            "Line_Max_Flow_MW": "Float64",
+            **{c: "Float64" for c in flow_cols},
             "model_region_from": "string",
             "model_region_to": "string",
             "transmission_path_name": "string",
@@ -124,7 +228,7 @@ def _format_transmission_output(
             "Network_Lines",
             "Start_Zone",
             "End_Zone",
-            "Line_Max_Flow_MW",
+            *flow_cols,
             "model_region_from",
             "model_region_to",
             "transmission_path_name",
@@ -140,6 +244,7 @@ def agg_transmission_constraints(
     region_aggregations: Dict[str, List[str]] = None,
     zone_num_map: Dict[str, int] = None,
     tx_value_col: str = "firm_ttc_mw",
+    asymmetric_transmission: bool = None,
 ) -> pd.DataFrame:
     """Aggregate transmission constraints/capacity between model regions
 
@@ -163,12 +268,23 @@ def agg_transmission_constraints(
         Name of the data column that contains transmission capacity values.
         Default is "firm_ttc_mw". If not specified, a warning will be logged and "firm_ttc_mw"
         will be used as the default value.
+    asymmetric_transmission : bool, optional
+        Whether to read separate capacities for each direction of a line from the
+        columns ``<tx_value_col>_forward`` (``region_from`` to ``region_to``) and
+        ``<tx_value_col>_reverse`` (``region_to`` to ``region_from``). ``None`` (the
+        default) uses them when the table has both; ``True`` requires them; ``False``
+        uses ``tx_value_col`` in both directions. If not provided, it is taken from
+        `settings["asymmetric_transmission"]`.
 
     Returns
     -------
     pd.DataFrame
-        Network lines connecting regions and the min/max flow of each line (if different
-        based on direction)
+        Network lines connecting regions, one per model-region pair. ``Start_Zone`` is
+        the region that comes first in ``model_regions``, and ``Line_Max_Flow_MW`` is
+        the capacity from ``Start_Zone`` to ``End_Zone``. With directional capacity,
+        ``Line_Max_Flow_Reverse_MW`` is the capacity from ``End_Zone`` to
+        ``Start_Zone``. Base-region rows that map to either orientation of a pair are
+        summed into that line.
 
     Raises
     ------
@@ -193,18 +309,50 @@ def agg_transmission_constraints(
         transmission_constraints_table, "transmission_constraints", tx_value_col
     )
 
-    # Filter regions and aggregate transmission capacity
-    logger.debug("Map and aggregate region names for transmission constraints")
-    aggregated_data = _filter_and_map_regions(
+    directional = _use_directional_capacity(
         transmission_constraints_table,
-        model_regions,
-        region_aggregations,
+        "transmission_constraints",
         tx_value_col,
+        asymmetric_transmission,
     )
 
-    # Format output
+    if directional:
+        _validate_directional_data(
+            transmission_constraints_table, "transmission_constraints", tx_value_col
+        )
+        fwd_col, rev_col = _directional_cols(tx_value_col)
+        logger.debug(
+            "Using directional transmission capacity from '%s' and '%s'",
+            fwd_col,
+            rev_col,
+        )
+        line_table = transmission_constraints_table.rename(
+            columns={fwd_col: _FWD, rev_col: _REV}
+        )
+    else:
+        # One capacity for both directions of each row.
+        line_table = transmission_constraints_table.drop(
+            columns=[c for c in (_FWD, _REV) if c in transmission_constraints_table]
+        ).assign(
+            **{
+                _FWD: transmission_constraints_table[tx_value_col],
+                _REV: transmission_constraints_table[tx_value_col],
+            }
+        )
+
+    # Map base regions to model regions, then combine rows that map to either
+    # orientation of a model-region pair into a single line.
+    logger.debug("Map and aggregate region names for transmission constraints")
+    aggregated_data = _filter_and_map_regions(
+        line_table, model_regions, region_aggregations, [_FWD, _REV]
+    ).pipe(_orient_lines, model_regions=model_regions)
+
     return _format_transmission_output(
-        aggregated_data, model_regions, zone_num_map, tx_value_col
+        aggregated_data,
+        model_regions,
+        zone_num_map,
+        _FWD,
+        reverse_col=_REV if directional else None,
     )
 
 

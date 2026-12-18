@@ -706,7 +706,9 @@ def network_max_reinforcement(
     Parameters
     ----------
     transmission : pd.DataFrame
-        One network line per row with the column "Line_Max_Flow_MW"
+        One network line per row with the column "Line_Max_Flow_MW" and, optionally,
+        "Line_Max_Flow_Reverse_MW". When both are present the fractional limit
+        (`tx_expansion_per_period`) applies to their average.
     settings : dict
         User-defined settings with the parameter "Line_Max_Reinforcement_MW"
 
@@ -753,6 +755,13 @@ def network_max_reinforcement(
 
     # else:
     line_max_flow = transmission["Line_Max_Flow_MW"]
+    if "Line_Max_Flow_Reverse_MW" in transmission.columns:
+        # Reinforcement adds the same capacity in both directions, so size the
+        # fractional limit from the line's average capacity over the two directions.
+        line_max_flow = (
+            line_max_flow
+            + transmission["Line_Max_Flow_Reverse_MW"].fillna(line_max_flow)
+        ) / 2
     calculated_values = line_max_flow * max_expansion
     transmission.loc[:, "Line_Max_Reinforcement_MW"] = calculated_values.where(
         calculated_values >= expansion_mw, expansion_mw

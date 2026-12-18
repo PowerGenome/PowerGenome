@@ -7,6 +7,33 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Transmission lines can have a different capacity in each direction. When the
+  transmission capacity table has `<tx_value_col>_forward` (from `region_from`
+  to `region_to`) and `<tx_value_col>_reverse` columns, such as
+  `firm_ttc_mw_forward` and `firm_ttc_mw_reverse` in PowerGenome-data,
+  `Network.csv` gets `Line_Max_Flow_MW` for the forward direction and a new
+  `Line_Max_Flow_Reverse_MW` column for the reverse direction, the inputs GenX
+  uses for asymmetric lines. Each model-region pair is one line, starting at the
+  region listed first in `model_regions`; base-region rows that map to either
+  orientation are combined, with their directions swapped as needed. A new
+  `asymmetric_transmission` setting turns this off (`false`) or requires the
+  directional columns (`true`); by default they are used when present. The
+  fractional reinforcement limit (`tx_expansion_per_period`) and Macro's
+  single line capacity use the average of the two directions, which equals the
+  symmetric `firm_ttc_mw` value in PowerGenome-data.
+
+### Changed
+
+- `Network.csv` has one line per connected model-region pair, starting at the
+  region listed first in `model_regions`, with or without directional capacity.
+  Before, when base-region rows mapped to both orientations of a pair (for
+  example, after combining regions), the pair became two lines, `A_to_B` and
+  `B_to_A`, each with its own expansion limit. Those rows are now summed into
+  one line, so total existing capacity is unchanged but the pair has one
+  reinforcement limit and cost.
+
 ## [0.11.0] - 2026-12-16
 
 ### Added
