@@ -758,6 +758,45 @@ class TestAsymmetricTransmission:
         assert "Line_Max_Flow_Reverse_MW" not in result.columns
 
     @patch("powergenome.database.DataManager.get_data")
+    def test_single_capacity_merges_both_orientations(
+        self, mock_get_data, sample_transmission_data, sample_settings
+    ):
+        """Without directional columns, A->C and C->A rows become one A_to_C line."""
+        mock_get_data.return_value = sample_transmission_data
+        result = agg_transmission_constraints(
+            model_regions=["A", "B", "C"],
+            zone_num_map={"A": 1, "B": 2, "C": 3},
+            tx_value_col="firm_ttc_mw",
+        ).dropna(subset=["Network_Lines"])
+        assert result["transmission_path_name"].tolist() == [
+            "A_to_B",
+            "A_to_C",
+            "B_to_C",
+        ]
+        result = result.set_index("transmission_path_name")
+        # C->A (150) and A->C (300) each count in both directions.
+        assert result.loc["A_to_C", "Line_Max_Flow_MW"] == 450.0
+        assert result.loc["A_to_C", "Start_Zone"] == 1
+
+    @patch("powergenome.database.DataManager.get_data")
+    def test_single_capacity_aggregation_gives_one_line(self, mock_get_data):
+        mock_get_data.return_value = pd.DataFrame(
+            {
+                "region_from": ["A", "B"],
+                "region_to": ["C", "D"],
+                "firm_ttc_mw": [15.0, 35.0],
+            }
+        )
+        result = agg_transmission_constraints(
+            model_regions=["AD", "BC"],
+            zone_num_map={"AD": 1, "BC": 2},
+            region_aggregations={"AD": ["A", "D"], "BC": ["B", "C"]},
+            tx_value_col="firm_ttc_mw",
+        ).dropna(subset=["Network_Lines"])
+        assert result["transmission_path_name"].tolist() == ["AD_to_BC"]
+        assert result["Line_Max_Flow_MW"].iloc[0] == 50.0
+
+    @patch("powergenome.database.DataManager.get_data")
     def test_pair_listed_both_ways_raises(self, mock_get_data, sample_settings):
         mock_get_data.return_value = pd.DataFrame(
             {

@@ -24,6 +24,16 @@ and this project adheres to Semantic Versioning.
   single line capacity use the average of the two directions, which equals the
   symmetric `firm_ttc_mw` value in PowerGenome-data.
 
+### Changed
+
+- `Network.csv` has one line per connected model-region pair, starting at the
+  region listed first in `model_regions`, with or without directional capacity.
+  Before, when base-region rows mapped to both orientations of a pair (for
+  example, after combining regions), the pair became two lines, `A_to_B` and
+  `B_to_A`, each with its own expansion limit. Those rows are now summed into
+  one line, so total existing capacity is unchanged but the pair has one
+  reinforcement limit and cost.
+
 ## [0.11.0] - 2026-12-16
 
 ### Added

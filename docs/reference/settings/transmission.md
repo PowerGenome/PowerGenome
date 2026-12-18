@@ -62,12 +62,13 @@ Whether each line gets a separate capacity in each direction, read from the
 asymmetric_transmission: false
 ```
 
-With directional capacity, each model-region pair is a single line that starts
-at the region listed first in `model_regions`. Base-region rows are combined
-whichever way they are oriented: a row listed in the opposite order has its
-forward and reverse values swapped before they are summed. A table with these
-columns must list each region pair on one row; a pair listed in both directions
-raises an error.
+Each model-region pair is a single line that starts at the region listed first
+in `model_regions`. Base-region rows are combined whichever way they are
+oriented. With directional capacity, a row listed in the opposite order has its
+forward and reverse values swapped before they are summed. Without it, each
+row's value counts in both directions. A table with directional columns must
+list each region pair on one row; a pair listed in both directions raises an
+error.
 
 `Network.csv` then has `Line_Max_Flow_MW` (from `Start_Zone` to `End_Zone`) and
 `Line_Max_Flow_Reverse_MW` (from `End_Zone` to `Start_Zone`). GenX expands lines
