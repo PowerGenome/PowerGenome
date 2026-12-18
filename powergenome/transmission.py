@@ -148,9 +148,7 @@ def _filter_and_map_regions(
     return filtered_df.groupby(["model_region_from", "model_region_to"]).sum()
 
 
-def _orient_lines(
-    df: pd.DataFrame, model_regions: List[str]
-) -> pd.DataFrame:
+def _orient_lines(df: pd.DataFrame, model_regions: List[str]) -> pd.DataFrame:
     """Put every line in ``model_regions`` order and combine the two orientations.
 
     ``df`` is indexed by (model_region_from, model_region_to) with the columns
